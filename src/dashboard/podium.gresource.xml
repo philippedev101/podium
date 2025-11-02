@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/io/github/philippedev101/Podium">
+    <file alias="window.ui">dashboard/window.ui</file>
+    <file alias="gtk/help-overlay.ui">dashboard/gtk/help-overlay.ui</file>
+  </gresource>
+</gresources>

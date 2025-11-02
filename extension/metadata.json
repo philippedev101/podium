@@ -1,0 +1,10 @@
+{
+  "name": "podium",
+  "description": "Seamlessly manage your **Podium** environments directly from your desktop. This extension provides deep integration by adding an indicator to your top bar, giving you an at-a-glance view of your active Scene and a quick-launch menu to switch between them. It also enables automatic workspace switching and a powerful global shortcut, allowing you to instantly jump into your different work and leisure contexts without ever needing to open the main dashboard. It's the essential companion for a fluid and integrated Podium experience.",
+  "uuid": "b0623e21-ee4b-408b-bcde-5d22e16c0a3b",
+  "shell-version": [
+    "46"
+  ],
+  "settings-schema": "b0623e21-ee4b-408b-bcde-5d22e16c0a3b",
+  "version-name": "1.0.0"
+}

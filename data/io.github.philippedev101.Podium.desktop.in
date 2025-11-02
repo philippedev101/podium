@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=podium
+Exec=podium
+Icon=io.github.philippedev101.Podium
+Terminal=false
+Type=Application
+Categories=GNOME;GTK;Utility;
+StartupNotify=true

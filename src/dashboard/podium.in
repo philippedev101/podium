@@ -1,0 +1,56 @@
+#!@PYTHON@
+
+import sys
+import os
+import gi
+
+# --- 1. CONFIGURE PATHS ---
+pkgdatadir = '@pkgdatadir@'
+builddir = '@builddir@' # This is now the correct project build root
+
+# Add the project's 'src' directory to the path for development mode
+if os.path.exists(os.path.join(os.path.dirname(builddir), 'src')):
+    sys.path.insert(0, os.path.join(os.path.dirname(builddir), 'src'))
+# For the installed case, our python module is inside pkgdatadir
+else:
+    sys.path.insert(0, pkgdatadir)
+
+
+# --- 2. LOAD RESOURCES (THE CANONICAL PATTERN) ---
+from gi.repository import Gio
+
+# Development path: located in the 'src' subdirectory of the build root
+dev_resource = os.path.join(builddir, 'src', 'podium-resources.gresource')
+# Production path: located directly in the installation data directory
+prod_resource = os.path.join(pkgdatadir, 'podium.gresource')
+
+gresource_path = None
+if os.path.exists(dev_resource):
+    gresource_path = dev_resource
+elif os.path.exists(prod_resource):
+    gresource_path = prod_resource
+
+if gresource_path:
+    print(f"--- DEBUG: Loading GResource from: {gresource_path} ---", file=sys.stderr)
+    try:
+        resource = Gio.Resource.load(gresource_path)
+        resource._register()
+        print("--- DEBUG: GResource registered successfully. ---", file=sys.stderr)
+    except Exception as e:
+        print(f"FATAL: Failed to load GResource: {e}", file=sys.stderr)
+        sys.exit(1)
+else:
+    # --- IMPROVED ERROR REPORTING ---
+    print("FATAL: GResource file not found.", file=sys.stderr)
+    print(f"  - Tried Development Path: {dev_resource}", file=sys.stderr)
+    print(f"  - Tried Installation Path: {prod_resource}", file=sys.stderr)
+    sys.exit(1)
+
+
+# --- 3. IMPORT APPLICATION AND RUN ---
+print("--- DEBUG: Proceeding to import application modules. ---", file=sys.stderr)
+from dashboard import main
+
+if __name__ == '__main__':
+    # We must pass the VERSION variable from the script to main
+    sys.exit(main.main('@VERSION@'))

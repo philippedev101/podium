@@ -1,0 +1,6 @@
+data/io.github.philippedev101.Podium.desktop.in
+data/io.github.philippedev101.Podium.metainfo.xml.in
+data/io.github.philippedev101.Podium.gschema.xml
+src/main.py
+src/window.py
+src/window.ui
