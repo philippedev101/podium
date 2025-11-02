@@ -2,16 +2,19 @@
   "compilerOptions": {
     "target": "es2022",
     "module": "nodenext",
+    "lib": [
+      "esnext",
+      "dom"
+    ], // Added: Makes DOM/ESNext APIs available (e.g., setTimeout)
     "rootDir": "./src",
     "moduleResolution": "nodenext",
-    "outDir": "./dist",
+    "outDir": "./dist", // Default, will be overridden
     "isolatedModules": true,
-    "experimentalDecorators": true,
     "strict": true,
     "skipLibCheck": true
   },
   "include": [
-    "ambient.d.ts",
-    "src/**/*.ts"
+    "ambient.d.ts", // Kept: Important for global types
+    "src/**/*.ts" // Kept: Correctly includes all source files
   ]
 }

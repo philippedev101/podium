@@ -1,7 +1,9 @@
-import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
 export default class Podium extends Extension {
-    enable() {}
+  enable() {
+    log('>>> PODIUM EXTENSION ENABLED SUCCESSFULLY <<<');
+  }
 
-    disable() {}
+  disable() { }
 }
