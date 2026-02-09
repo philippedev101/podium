@@ -129,6 +129,16 @@ def cmd_play_delete(manager: PodiumManager, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_play_reorder(manager: PodiumManager, args: argparse.Namespace) -> int:
+    plays = manager.reorder_plays(args.names)
+    if args.json:
+        _print_json([p.to_dict() for p in plays])
+    else:
+        for i, p in enumerate(plays):
+            print(f"  {i + 1}. {p.name}")
+    return 0
+
+
 # --- Scene commands ---
 
 
@@ -138,6 +148,11 @@ def cmd_scene_list(manager: PodiumManager, args: argparse.Namespace) -> int:
         play_id = _resolve_play_id(manager, args.play)
 
     scenes = manager.scenes.list_scenes(play_id=play_id)
+
+    state_filter = getattr(args, "state", None)
+    if state_filter:
+        scenes = [s for s in scenes if s.state.value == state_filter]
+
     plays = {p.id: p.name for p in manager.plays.list_plays()}
 
     if args.json:
@@ -207,14 +222,50 @@ def cmd_scene_stop(manager: PodiumManager, args: argparse.Namespace) -> int:
 
 def cmd_scene_delete(manager: PodiumManager, args: argparse.Namespace) -> int:
     scene = manager.scenes.get_scene_by_name(args.name)
-    if not _confirm(f"Delete scene '{scene.name}'?", args.yes):
+    delete_container = getattr(args, "delete_container", False)
+    msg = f"Delete scene '{scene.name}'"
+    if delete_container:
+        msg += " and its container"
+    if not _confirm(f"{msg}?", args.yes):
         print("Aborted.")
         return 1
-    manager.delete_scene(scene.id)
+    manager.delete_scene(scene.id, delete_container=delete_container)
     if args.json:
-        _print_json({"deleted": args.name})
+        _print_json({"deleted": args.name, "container_deleted": delete_container})
     else:
-        print(f"Deleted scene '{args.name}'")
+        extra = " (container also deleted)" if delete_container else ""
+        print(f"Deleted scene '{args.name}'{extra}")
+    return 0
+
+
+def cmd_scene_clone(manager: PodiumManager, args: argparse.Namespace) -> int:
+    scene = manager.scenes.get_scene_by_name(args.name)
+    clone = manager.clone_scene(scene.id, args.new_name)
+    if args.json:
+        _print_json({"name": clone.name, "id": clone.id, "cloned_from": scene.name})
+    else:
+        print(f"Cloned scene '{scene.name}' -> '{clone.name}'")
+    return 0
+
+
+def cmd_scene_restart(manager: PodiumManager, args: argparse.Namespace) -> int:
+    scene = manager.scenes.get_scene_by_name(args.name)
+    print(f"Restarting scene '{scene.name}'...")
+    manager.restart_scene(scene.id)
+    if args.json:
+        _print_json({"name": scene.name, "state": scene.state.value})
+    else:
+        print(f"Scene '{scene.name}' restarted.")
+    return 0
+
+
+def cmd_scene_dismiss_error(manager: PodiumManager, args: argparse.Namespace) -> int:
+    scene = manager.scenes.get_scene_by_name(args.name)
+    manager.dismiss_error(scene.id)
+    if args.json:
+        _print_json({"name": scene.name, "state": scene.state.value})
+    else:
+        print(f"Dismissed error for scene '{scene.name}'")
     return 0
 
 
@@ -400,12 +451,20 @@ def build_parser() -> argparse.ArgumentParser:
     p = play_sub.add_parser("delete", help="Delete a play", parents=[global_opts])
     p.add_argument("name", help="Play name")
 
+    p = play_sub.add_parser("reorder", help="Reorder plays", parents=[global_opts])
+    p.add_argument("names", nargs="+", help="Play names in desired order")
+
     # --- scene ---
     scene_parser = subparsers.add_parser("scene", help="Manage scenes", parents=[global_opts])
     scene_sub = scene_parser.add_subparsers(dest="subcommand")
 
     p = scene_sub.add_parser("list", help="List all scenes", parents=[global_opts])
     p.add_argument("--play", metavar="NAME", help="Filter by play name")
+    p.add_argument(
+        "--state",
+        choices=["stopped", "starting", "running", "stopping", "updating", "error"],
+        help="Filter by state",
+    )
 
     p = scene_sub.add_parser("create", help="Create a new scene", parents=[global_opts])
     p.add_argument("name", help="Scene name")
@@ -420,6 +479,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = scene_sub.add_parser("delete", help="Delete a scene", parents=[global_opts])
     p.add_argument("name", help="Scene name")
+    p.add_argument(
+        "--delete-container",
+        action="store_true",
+        dest="delete_container",
+        help="Also delete the Podman container",
+    )
 
     p = scene_sub.add_parser("status", help="Show scene details and stats", parents=[global_opts])
     p.add_argument("name", help="Scene name")
@@ -461,6 +526,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("scene", help="Scene name")
     p.add_argument("--name", required=True, help="Application name")
 
+    p = scene_sub.add_parser("clone", help="Clone a scene", parents=[global_opts])
+    p.add_argument("name", help="Source scene name")
+    p.add_argument("new_name", help="Name for the clone")
+
+    p = scene_sub.add_parser("restart", help="Restart a running scene", parents=[global_opts])
+    p.add_argument("name", help="Scene name")
+
+    p = scene_sub.add_parser(
+        "dismiss-error", help="Dismiss error state for a scene", parents=[global_opts]
+    )
+    p.add_argument("name", help="Scene name")
+
     p = scene_sub.add_parser("export", help="Export a scene to a YAML file", parents=[global_opts])
     p.add_argument("name", help="Scene name")
     p.add_argument("--output", metavar="FILE", help="Output file path (default: <name>.podium.yml)")
@@ -486,12 +563,16 @@ _DISPATCH = {
     ("play", "create"): cmd_play_create,
     ("play", "rename"): cmd_play_rename,
     ("play", "delete"): cmd_play_delete,
+    ("play", "reorder"): cmd_play_reorder,
     ("scene", "list"): cmd_scene_list,
     ("scene", "create"): cmd_scene_create,
     ("scene", "start"): cmd_scene_start,
     ("scene", "stop"): cmd_scene_stop,
+    ("scene", "restart"): cmd_scene_restart,
     ("scene", "delete"): cmd_scene_delete,
+    ("scene", "clone"): cmd_scene_clone,
     ("scene", "status"): cmd_scene_status,
+    ("scene", "dismiss-error"): cmd_scene_dismiss_error,
     ("scene", "add-app"): cmd_scene_add_app,
     ("scene", "remove-app"): cmd_scene_remove_app,
     ("scene", "enable-app"): cmd_scene_enable_app,

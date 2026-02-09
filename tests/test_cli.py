@@ -14,15 +14,19 @@ from cli.main import (
     cmd_play_delete,
     cmd_play_list,
     cmd_play_rename,
+    cmd_play_reorder,
     cmd_scene_add_app,
+    cmd_scene_clone,
     cmd_scene_create,
     cmd_scene_delete,
     cmd_scene_disable_app,
+    cmd_scene_dismiss_error,
     cmd_scene_enable_app,
     cmd_scene_export,
     cmd_scene_import,
     cmd_scene_list,
     cmd_scene_remove_app,
+    cmd_scene_restart,
     cmd_scene_start,
     cmd_scene_status,
     cmd_scene_stop,
@@ -54,6 +58,11 @@ def mock_mgr():
     mgr.create_play.return_value = Play(id="p1", name="new-play", order=0)
     mgr.rename_play.return_value = Play(id="p1", name="renamed", order=0)
     mgr.create_scene.return_value = Scene(id="s2", name="new-scene", image="ubuntu:24.04")
+    mgr.clone_scene.return_value = Scene(id="s3", name="clone-scene", image="ubuntu:24.04")
+    mgr.reorder_plays.return_value = [
+        Play(id="p2", name="staging", order=0),
+        Play(id="p1", name="dev", order=1),
+    ]
     return mgr
 
 
@@ -497,3 +506,191 @@ class TestSceneImport:
         data = json.loads(capsys.readouterr().out)
         assert data["imported"] == "imported-scene"
         assert data["id"] == "new-id"
+
+
+# --- Play reorder ---
+
+
+class TestPlayReorder:
+    def test_success(self, mock_mgr, capsys):
+        args = make_args(names=["staging", "dev"])
+        result = cmd_play_reorder(mock_mgr, args)
+        assert result == 0
+        output = capsys.readouterr().out
+        assert "staging" in output
+        assert "dev" in output
+        mock_mgr.reorder_plays.assert_called_once_with(["staging", "dev"])
+
+    def test_json(self, mock_mgr, capsys):
+        args = make_args(names=["staging", "dev"], json=True)
+        cmd_play_reorder(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert isinstance(data, list)
+        assert data[0]["name"] == "staging"
+
+
+class TestParserPlayReorder:
+    def test_parse(self):
+        parser = build_parser()
+        args = parser.parse_args(["play", "reorder", "staging", "dev"])
+        assert args.command == "play"
+        assert args.subcommand == "reorder"
+        assert args.names == ["staging", "dev"]
+
+
+# --- Scene clone ---
+
+
+class TestSceneClone:
+    def test_success(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", new_name="my-clone")
+        result = cmd_scene_clone(mock_mgr, args)
+        assert result == 0
+        assert "Cloned" in capsys.readouterr().out
+        mock_mgr.clone_scene.assert_called_once()
+
+    def test_json(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", new_name="my-clone", json=True)
+        cmd_scene_clone(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert data["name"] == "clone-scene"
+        assert data["cloned_from"] == "my-scene"
+
+
+class TestParserSceneClone:
+    def test_parse(self):
+        parser = build_parser()
+        args = parser.parse_args(["scene", "clone", "my-scene", "my-clone"])
+        assert args.command == "scene"
+        assert args.subcommand == "clone"
+        assert args.name == "my-scene"
+        assert args.new_name == "my-clone"
+
+
+# --- Scene restart ---
+
+
+class TestSceneRestart:
+    def test_success(self, mock_mgr, capsys):
+        args = make_args(name="my-scene")
+        result = cmd_scene_restart(mock_mgr, args)
+        assert result == 0
+        assert "restarted" in capsys.readouterr().out.lower()
+        mock_mgr.restart_scene.assert_called_once()
+
+    def test_json(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", json=True)
+        cmd_scene_restart(mock_mgr, args)
+        output = capsys.readouterr().out
+        json_start = output.index("{")
+        data = json.loads(output[json_start:])
+        assert "state" in data
+
+
+class TestParserSceneRestart:
+    def test_parse(self):
+        parser = build_parser()
+        args = parser.parse_args(["scene", "restart", "my-scene"])
+        assert args.command == "scene"
+        assert args.subcommand == "restart"
+        assert args.name == "my-scene"
+
+
+# --- Scene dismiss-error ---
+
+
+class TestSceneDismissError:
+    def test_success(self, mock_mgr, capsys):
+        args = make_args(name="my-scene")
+        result = cmd_scene_dismiss_error(mock_mgr, args)
+        assert result == 0
+        assert "Dismissed" in capsys.readouterr().out
+        mock_mgr.dismiss_error.assert_called_once()
+
+    def test_json(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", json=True)
+        cmd_scene_dismiss_error(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert data["name"] == "my-scene"
+
+
+class TestParserSceneDismissError:
+    def test_parse(self):
+        parser = build_parser()
+        args = parser.parse_args(["scene", "dismiss-error", "my-scene"])
+        assert args.command == "scene"
+        assert args.subcommand == "dismiss-error"
+        assert args.name == "my-scene"
+
+
+# --- Scene delete with --delete-container ---
+
+
+class TestSceneDeleteContainer:
+    def test_delete_with_container(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", yes=True, delete_container=True)
+        result = cmd_scene_delete(mock_mgr, args)
+        assert result == 0
+        mock_mgr.delete_scene.assert_called_once_with("s1", delete_container=True)
+        assert "container also deleted" in capsys.readouterr().out
+
+    def test_delete_without_container(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", yes=True, delete_container=False)
+        result = cmd_scene_delete(mock_mgr, args)
+        assert result == 0
+        mock_mgr.delete_scene.assert_called_once_with("s1", delete_container=False)
+
+    def test_json_with_container(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", yes=True, delete_container=True, json=True)
+        cmd_scene_delete(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert data["container_deleted"] is True
+
+
+class TestParserSceneDeleteContainer:
+    def test_parse_with_flag(self):
+        parser = build_parser()
+        args = parser.parse_args(["scene", "delete", "my-scene", "--delete-container"])
+        assert args.delete_container is True
+
+    def test_parse_without_flag(self):
+        parser = build_parser()
+        args = parser.parse_args(["scene", "delete", "my-scene"])
+        assert args.delete_container is False
+
+
+# --- Scene list --state filter ---
+
+
+class TestSceneListStateFilter:
+    def test_filter_by_state(self, mock_mgr, capsys):
+        args = make_args(play=None, state="stopped")
+        result = cmd_scene_list(mock_mgr, args)
+        assert result == 0
+        output = capsys.readouterr().out
+        assert "my-scene" in output
+
+    def test_filter_no_match(self, mock_mgr, capsys):
+        args = make_args(play=None, state="running")
+        result = cmd_scene_list(mock_mgr, args)
+        assert result == 0
+        assert "No scenes" in capsys.readouterr().out
+
+    def test_filter_json(self, mock_mgr, capsys):
+        args = make_args(play=None, state="stopped", json=True)
+        cmd_scene_list(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert len(data) == 1
+        assert data[0]["state"] == "stopped"
+
+
+class TestParserSceneListState:
+    def test_parse_state_filter(self):
+        parser = build_parser()
+        args = parser.parse_args(["scene", "list", "--state", "running"])
+        assert args.state == "running"
+
+    def test_parse_invalid_state(self):
+        parser = build_parser()
+        with pytest.raises(SystemExit):
+            parser.parse_args(["scene", "list", "--state", "invalid"])

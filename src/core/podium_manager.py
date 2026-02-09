@@ -263,6 +263,11 @@ class PodiumManager:
             self.emit(EventType.ERROR_OCCURRED, error=e, scene=scene)
             raise
 
+    def restart_scene(self, scene_id: str) -> None:
+        """Restart a running scene: stop then launch. Blocking call."""
+        self.stop_scene(scene_id)
+        self.launch_scene(scene_id)
+
     def launch_scene_async(
         self, scene_id: str, callback: Callable | None = None
     ) -> threading.Thread:
@@ -309,10 +314,19 @@ class PodiumManager:
         self._scene_manager.update_scene(scene)
         self.emit(EventType.SCENE_UPDATED, scene=scene)
 
-    def delete_scene(self, scene_id: str) -> None:
+    def delete_scene(self, scene_id: str, delete_container: bool = False) -> None:
+        scene = self._scene_manager.get_scene(scene_id)
+        if delete_container and self._container_engine.container_exists(scene.name):
+            self._container_engine.delete_container(scene.name, force=True)
+            log.info("Deleted container for scene '%s'", scene.name)
         name = self._scene_manager.delete_scene(scene_id)
         self.emit(EventType.SCENE_DELETED, name=name)
         self.emit(EventType.SCENES_CHANGED)
+
+    def dismiss_error(self, scene_id: str) -> None:
+        self._scene_manager.dismiss_error(scene_id)
+        scene = self._scene_manager.get_scene(scene_id)
+        self.emit(EventType.SCENE_STATE_CHANGED, scene=scene)
 
     def clone_scene(self, source_id: str, new_name: str) -> Scene:
         scene = self._scene_manager.clone_scene(source_id, new_name)
