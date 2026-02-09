@@ -50,6 +50,9 @@ jobs:
       - name: Run tests
         run: uv run pytest -v --tb=short
 
+      - name: Run integration tests
+        run: uv run pytest tests/integration/ -v --tb=short
+
       - name: Run tests with coverage
         if: matrix.python-version == '3.12'
         run: uv run pytest --cov=core --cov=cli --cov-report=term-missing
