@@ -21,6 +21,8 @@ from cli.main import (
     cmd_scene_delete,
     cmd_scene_disable_app,
     cmd_scene_enable_app,
+    cmd_scene_export,
+    cmd_scene_import,
     cmd_scene_list,
     cmd_scene_remove_app,
     cmd_scene_start,
@@ -369,3 +371,84 @@ class TestPrintTable:
     def test_empty_rows(self, capsys):
         _print_table(["NAME"], [])
         assert capsys.readouterr().out == ""
+
+
+# --- Scene export/import ---
+
+
+class TestParserExportImport:
+    def test_parse_scene_export(self):
+        parser = build_parser()
+        args = parser.parse_args(["scene", "export", "my-scene"])
+        assert args.command == "scene"
+        assert args.subcommand == "export"
+        assert args.name == "my-scene"
+
+    def test_parse_scene_export_with_output(self):
+        parser = build_parser()
+        args = parser.parse_args(["scene", "export", "my-scene", "--output", "out.yml"])
+        assert args.output == "out.yml"
+
+    def test_parse_scene_import(self):
+        parser = build_parser()
+        args = parser.parse_args(["scene", "import", "scene.podium.yml"])
+        assert args.command == "scene"
+        assert args.subcommand == "import"
+        assert args.file == "scene.podium.yml"
+
+    def test_parse_scene_import_with_options(self):
+        parser = build_parser()
+        args = parser.parse_args([
+            "scene", "import", "scene.yml", "--play", "dev", "--conflict", "rename"
+        ])
+        assert args.play == "dev"
+        assert args.conflict == "rename"
+
+
+class TestSceneExport:
+    def test_success(self, mock_mgr, capsys):
+        mock_mgr.export_scene.return_value = "/tmp/my-scene.podium.yml"
+        args = make_args(name="my-scene", output=None)
+        result = cmd_scene_export(mock_mgr, args)
+        assert result == 0
+        assert "Exported" in capsys.readouterr().out
+        mock_mgr.export_scene.assert_called_once()
+
+    def test_custom_output(self, mock_mgr, capsys):
+        mock_mgr.export_scene.return_value = "/tmp/custom.yml"
+        args = make_args(name="my-scene", output="/tmp/custom.yml")
+        cmd_scene_export(mock_mgr, args)
+        call_args = mock_mgr.export_scene.call_args
+        assert call_args[0][1] == "/tmp/custom.yml"
+
+    def test_json_output(self, mock_mgr, capsys):
+        mock_mgr.export_scene.return_value = "/tmp/my-scene.podium.yml"
+        args = make_args(name="my-scene", output=None, json=True)
+        cmd_scene_export(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert data["exported"] == "my-scene"
+        assert "path" in data
+
+
+class TestSceneImport:
+    def test_success(self, mock_mgr, capsys):
+        mock_mgr.import_scene.return_value = Scene(id="new-id", name="imported-scene")
+        args = make_args(file="scene.yml", play=None, conflict=None)
+        result = cmd_scene_import(mock_mgr, args)
+        assert result == 0
+        assert "Imported" in capsys.readouterr().out
+        mock_mgr.import_scene.assert_called_once_with("scene.yml", play_id="", conflict="cancel")
+
+    def test_with_play_and_conflict(self, mock_mgr, capsys):
+        mock_mgr.import_scene.return_value = Scene(id="new-id", name="imported-scene")
+        args = make_args(file="scene.yml", play="dev", conflict="rename")
+        cmd_scene_import(mock_mgr, args)
+        mock_mgr.import_scene.assert_called_once_with("scene.yml", play_id="p1", conflict="rename")
+
+    def test_json_output(self, mock_mgr, capsys):
+        mock_mgr.import_scene.return_value = Scene(id="new-id", name="imported-scene")
+        args = make_args(file="scene.yml", play=None, conflict=None, json=True)
+        cmd_scene_import(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert data["imported"] == "imported-scene"
+        assert data["id"] == "new-id"

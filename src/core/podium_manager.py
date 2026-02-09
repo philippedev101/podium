@@ -275,3 +275,18 @@ class PodiumManager:
         self.emit(EventType.SCENE_CREATED, scene=scene)
         self.emit(EventType.SCENES_CHANGED)
         return scene
+
+    def export_scene(self, scene_id: str, output_path: str) -> str:
+        """Export a scene to a portable YAML file. Returns the output path."""
+        return self._scene_manager.export_scene(
+            scene_id, output_path, version="0.1.0"
+        )
+
+    def import_scene(
+        self, yaml_path: str, play_id: str = "", conflict: str = "cancel"
+    ) -> Scene:
+        """Import a scene from a portable YAML file."""
+        scene = self._scene_manager.import_scene(yaml_path, play_id, conflict)
+        self.emit(EventType.SCENE_CREATED, scene=scene)
+        self.emit(EventType.SCENES_CHANGED)
+        return scene

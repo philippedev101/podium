@@ -315,6 +315,31 @@ def cmd_scene_disable_app(manager, args) -> int:
     return 0
 
 
+def cmd_scene_export(manager, args) -> int:
+    scene = manager.scenes.get_scene_by_name(args.name)
+    output = args.output or f"{scene.name}.podium.yml"
+    path = manager.export_scene(scene.id, output)
+    if args.json:
+        _print_json({"exported": scene.name, "path": path})
+    else:
+        print(f"Exported scene '{scene.name}' to {path}")
+    return 0
+
+
+def cmd_scene_import(manager, args) -> int:
+    play_id = ""
+    if args.play:
+        play_id = _resolve_play_id(manager, args.play)
+
+    conflict = args.conflict or "cancel"
+    scene = manager.import_scene(args.file, play_id=play_id, conflict=conflict)
+    if args.json:
+        _print_json({"imported": scene.name, "id": scene.id})
+    else:
+        print(f"Imported scene '{scene.name}' (id: {scene.id})")
+    return 0
+
+
 # --- Parser ---
 
 
@@ -399,6 +424,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("scene", help="Scene name")
     p.add_argument("--name", required=True, help="Application name")
 
+    p = scene_sub.add_parser("export", help="Export a scene to a YAML file", parents=[global_opts])
+    p.add_argument("name", help="Scene name")
+    p.add_argument("--output", metavar="FILE", help="Output file path (default: <name>.podium.yml)")
+
+    p = scene_sub.add_parser("import", help="Import a scene from a YAML file", parents=[global_opts])
+    p.add_argument("file", help="Path to .podium.yml file")
+    p.add_argument("--play", metavar="NAME", help="Assign to a play")
+    p.add_argument(
+        "--conflict", choices=["cancel", "overwrite", "rename"],
+        help="How to handle name collisions (default: cancel)",
+    )
+
     return parser
 
 
@@ -419,6 +456,8 @@ _DISPATCH = {
     ("scene", "remove-app"): cmd_scene_remove_app,
     ("scene", "enable-app"): cmd_scene_enable_app,
     ("scene", "disable-app"): cmd_scene_disable_app,
+    ("scene", "export"): cmd_scene_export,
+    ("scene", "import"): cmd_scene_import,
 }
 
 

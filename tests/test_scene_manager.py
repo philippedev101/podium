@@ -1,9 +1,10 @@
 """Tests for core.scene_manager — CRUD, state machine, app management."""
 
 import pytest
+import yaml
 
-from core.exceptions import DuplicateName, InvalidStateTransition, SceneNotFound
-from core.models import AppSource, Application, ContainerInfo, Scene, SceneState
+from core.exceptions import ConfigurationFileError, DuplicateName, InvalidStateTransition, SceneNotFound
+from core.models import AppSource, Application, ContainerInfo, Scene, SceneState, WorkspaceConfig, WorkspaceMode
 from core.state_manager import StateManager
 
 
@@ -293,3 +294,183 @@ class TestAppManagement:
         assert scene.has_pending_changes is False
         scene_manager.add_application(scene.id, "vim")
         assert scene.has_pending_changes is True
+
+
+# --- Export / Import ---
+
+
+class TestExportScene:
+    def test_produces_valid_yaml(self, scene_manager, tmp_path):
+        scene = scene_manager.create_scene("export-test", image="fedora:40")
+        out = str(tmp_path / "export.yml")
+        scene_manager.export_scene(scene.id, out)
+
+        doc = yaml.safe_load(open(out))
+        assert doc["podium_export_version"] == "1.0"
+        assert "exported_by" in doc
+        assert "scene_metadata" in doc
+        assert "container_definition" in doc
+
+    def test_excludes_installation_specific_fields(self, scene_manager, tmp_path):
+        scene = scene_manager.create_scene("export-strip", play_id="play-123")
+        out = str(tmp_path / "export.yml")
+        scene_manager.export_scene(scene.id, out)
+
+        doc = yaml.safe_load(open(out))
+        meta = doc["scene_metadata"]
+        assert "id" not in meta
+        assert "play_id" not in meta
+        assert "format_version" not in meta
+
+    def test_includes_apps_and_workspace(self, scene_manager, tmp_path):
+        scene = scene_manager.create_scene("export-apps")
+        scene_manager.add_application(scene.id, "vim", source=AppSource.APT)
+        out = str(tmp_path / "export.yml")
+        scene_manager.export_scene(scene.id, out)
+
+        doc = yaml.safe_load(open(out))
+        meta = doc["scene_metadata"]
+        assert len(meta["applications"]) == 1
+        assert meta["applications"][0]["id"] == "vim"
+        assert "workspace" in meta
+
+    def test_includes_container_definition(self, scene_manager, tmp_path):
+        scene = scene_manager.create_scene("export-container", image="alpine:3.19")
+        scene.additional_packages = ["vim", "git"]
+        scene.init_hooks = ["echo hello"]
+        scene.volumes = ["/home:/home"]
+        scene_manager.update_scene(scene)
+
+        out = str(tmp_path / "export.yml")
+        scene_manager.export_scene(scene.id, out)
+
+        doc = yaml.safe_load(open(out))
+        container = doc["container_definition"]
+        assert container["image"] == "alpine:3.19"
+        assert "vim" in container["additional_packages"]
+        assert "echo hello" in container["init_hooks"]
+
+    def test_returns_absolute_path(self, scene_manager, tmp_path):
+        scene = scene_manager.create_scene("export-path")
+        out = str(tmp_path / "export.yml")
+        result = scene_manager.export_scene(scene.id, out)
+        assert result == out
+
+
+class TestImportScene:
+    def _write_export(self, path, meta=None, container=None, version="1.0"):
+        doc = {
+            "podium_export_version": version,
+            "exported_by": "Podium v0.1.0",
+            "scene_metadata": meta or {
+                "name": "imported",
+                "icon": "application-x-executable",
+                "applications": [],
+                "environment_variables": {},
+                "workspace": {"mode": "dynamic-new"},
+            },
+            "container_definition": container or {"image": "ubuntu:24.04"},
+        }
+        path.write_text(yaml.dump(doc, default_flow_style=False))
+        return path
+
+    def test_roundtrip(self, scene_manager, tmp_path):
+        """Export then import preserves scene data."""
+        original = scene_manager.create_scene("roundtrip", image="fedora:40")
+        scene_manager.add_application(original.id, "vim")
+        original.environment_variables = {"FOO": "bar"}
+        original.volumes = ["/data:/data"]
+        scene_manager.update_scene(original)
+
+        export_path = str(tmp_path / "roundtrip.yml")
+        scene_manager.export_scene(original.id, export_path)
+
+        # Delete the original before importing
+        scene_manager.delete_scene(original.id)
+
+        imported = scene_manager.import_scene(export_path)
+        assert imported.name == "roundtrip"
+        assert imported.image == "fedora:40"
+        assert len(imported.applications) == 1
+        assert imported.applications[0].id == "vim"
+        assert imported.environment_variables == {"FOO": "bar"}
+        assert imported.volumes == ["/data:/data"]
+
+    def test_generates_new_uuid(self, scene_manager, tmp_path):
+        original = scene_manager.create_scene("uuid-test")
+        export_path = str(tmp_path / "uuid.yml")
+        scene_manager.export_scene(original.id, export_path)
+        scene_manager.delete_scene(original.id)
+
+        imported = scene_manager.import_scene(export_path)
+        assert imported.id != original.id
+
+    def test_conflict_cancel_raises(self, scene_manager, tmp_path):
+        scene_manager.create_scene("dup-name")
+        yml = self._write_export(
+            tmp_path / "dup.yml",
+            meta={"name": "dup-name", "applications": [], "environment_variables": {}, "workspace": {"mode": "dynamic-new"}},
+        )
+        with pytest.raises(DuplicateName):
+            scene_manager.import_scene(str(yml), conflict="cancel")
+
+    def test_conflict_overwrite(self, scene_manager, tmp_path):
+        existing = scene_manager.create_scene("overwrite-me", image="old:1.0")
+        old_id = existing.id
+        yml = self._write_export(
+            tmp_path / "overwrite.yml",
+            meta={"name": "overwrite-me", "applications": [], "environment_variables": {}, "workspace": {"mode": "dynamic-new"}},
+            container={"image": "new:2.0"},
+        )
+        imported = scene_manager.import_scene(str(yml), conflict="overwrite")
+        assert imported.name == "overwrite-me"
+        assert imported.image == "new:2.0"
+        assert imported.id != old_id
+        # Old scene should be gone
+        with pytest.raises(SceneNotFound):
+            scene_manager.get_scene(old_id)
+
+    def test_conflict_rename(self, scene_manager, tmp_path):
+        scene_manager.create_scene("rename-me")
+        yml = self._write_export(
+            tmp_path / "rename.yml",
+            meta={"name": "rename-me", "applications": [], "environment_variables": {}, "workspace": {"mode": "dynamic-new"}},
+        )
+        imported = scene_manager.import_scene(str(yml), conflict="rename")
+        assert imported.name == "rename-me (1)"
+
+    def test_conflict_rename_increments(self, scene_manager, tmp_path):
+        scene_manager.create_scene("inc")
+        scene_manager.create_scene("inc (1)")
+        yml = self._write_export(
+            tmp_path / "inc.yml",
+            meta={"name": "inc", "applications": [], "environment_variables": {}, "workspace": {"mode": "dynamic-new"}},
+        )
+        imported = scene_manager.import_scene(str(yml), conflict="rename")
+        assert imported.name == "inc (2)"
+
+    def test_invalid_yaml_raises(self, scene_manager, tmp_path):
+        bad = tmp_path / "bad.yml"
+        bad.write_text(": : : not valid yaml [[[")
+        with pytest.raises(ConfigurationFileError):
+            scene_manager.import_scene(str(bad))
+
+    def test_missing_version_raises(self, scene_manager, tmp_path):
+        no_ver = tmp_path / "nover.yml"
+        no_ver.write_text(yaml.dump({"scene_metadata": {}, "container_definition": {}}))
+        with pytest.raises(ConfigurationFileError, match="missing podium_export_version"):
+            scene_manager.import_scene(str(no_ver))
+
+    def test_unsupported_version_raises(self, scene_manager, tmp_path):
+        yml = self._write_export(tmp_path / "v2.yml", version="2.0")
+        with pytest.raises(ConfigurationFileError, match="Unsupported export version"):
+            scene_manager.import_scene(str(yml))
+
+    def test_missing_file_raises(self, scene_manager, tmp_path):
+        with pytest.raises(ConfigurationFileError):
+            scene_manager.import_scene(str(tmp_path / "nonexistent.yml"))
+
+    def test_assigns_play_id(self, scene_manager, tmp_path):
+        yml = self._write_export(tmp_path / "play.yml")
+        imported = scene_manager.import_scene(str(yml), play_id="my-play-id")
+        assert imported.play_id == "my-play-id"

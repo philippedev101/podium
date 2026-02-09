@@ -1,15 +1,19 @@
 """Scene CRUD, state machine, in-memory cache, and app management."""
 
+from pathlib import Path
 from typing import Optional
+
+import yaml
 
 from core.container_engine import ContainerEngine
 from core.exceptions import (
+    ConfigurationFileError,
     DuplicateName,
     InvalidStateTransition,
     SceneNotFound,
 )
 from core.log_config import get_logger
-from core.models import AppSource, Application, Scene, SceneState
+from core.models import AppSource, Application, Scene, SceneState, WorkspaceConfig
 from core.state_manager import StateManager
 
 log = get_logger("scene_manager")
@@ -237,3 +241,128 @@ class SceneManager:
         """Return all applications with autolaunch=True for a scene."""
         scene = self.get_scene(scene_id)
         return [a for a in scene.applications if a.autolaunch]
+
+    # --- Import / Export ---
+
+    def export_scene(
+        self, scene_id: str, output_path: str, version: str = "0.1.0"
+    ) -> str:
+        """Export a scene to a portable YAML file.
+
+        Returns the absolute path of the written file.
+        """
+        scene = self.get_scene(scene_id)
+
+        # Build metadata, stripping installation-specific fields
+        meta = scene.to_metadata_dict()
+        for key in ("id", "format_version", "play_id"):
+            meta.pop(key, None)
+
+        # Build container definition
+        container = scene.to_ini_dict()
+
+        document = {
+            "podium_export_version": "1.0",
+            "exported_by": f"Podium v{version}",
+            "scene_metadata": meta,
+            "container_definition": container,
+        }
+
+        out = Path(output_path)
+        out.write_text(yaml.dump(document, default_flow_style=False, sort_keys=False))
+        log.info("Exported scene '%s' to %s", scene.name, out)
+        return str(out.resolve())
+
+    def import_scene(
+        self,
+        yaml_path: str,
+        play_id: str = "",
+        conflict: str = "cancel",
+    ) -> Scene:
+        """Import a scene from a portable YAML file.
+
+        Args:
+            yaml_path: Path to the .podium.yml file.
+            play_id: Play to assign the imported scene to.
+            conflict: How to handle name collisions — "cancel", "overwrite", or "rename".
+
+        Returns the created Scene.
+        """
+        path = Path(yaml_path)
+        try:
+            raw = path.read_text()
+            doc = yaml.safe_load(raw)
+        except (OSError, yaml.YAMLError) as e:
+            raise ConfigurationFileError(f"Cannot read export file: {e}") from e
+
+        if not isinstance(doc, dict) or "podium_export_version" not in doc:
+            raise ConfigurationFileError("Invalid export file: missing podium_export_version")
+
+        if doc["podium_export_version"] != "1.0":
+            raise ConfigurationFileError(
+                f"Unsupported export version: {doc['podium_export_version']}"
+            )
+
+        meta = doc.get("scene_metadata")
+        container = doc.get("container_definition")
+        if not isinstance(meta, dict) or not isinstance(container, dict):
+            raise ConfigurationFileError("Invalid export file: missing scene_metadata or container_definition")
+
+        name = meta.get("name", "")
+        if not name:
+            raise ConfigurationFileError("Invalid export file: scene name is empty")
+
+        # Conflict handling
+        existing = None
+        for s in self._scenes.values():
+            if s.name == name:
+                existing = s
+                break
+
+        if existing is not None:
+            if conflict == "cancel":
+                raise DuplicateName(f"Scene '{name}' already exists")
+            elif conflict == "overwrite":
+                self._state.delete_scene(existing.name)
+                del self._scenes[existing.id]
+                log.info("Overwriting existing scene '%s'", name)
+            elif conflict == "rename":
+                suffix = 1
+                while any(s.name == f"{name} ({suffix})" for s in self._scenes.values()):
+                    suffix += 1
+                name = f"{name} ({suffix})"
+                log.info("Renamed imported scene to '%s'", name)
+
+        # Build Scene from the imported data
+        apps = [Application.from_dict(a) for a in meta.get("applications", [])]
+        workspace = WorkspaceConfig.from_dict(meta.get("workspace", {}))
+
+        # Parse container definition
+        image = container.get("image", "ubuntu:24.04")
+        additional_packages = container.get("additional_packages", "")
+        if isinstance(additional_packages, str):
+            additional_packages = additional_packages.split() if additional_packages else []
+        init_hooks = container.get("init_hooks", "")
+        if isinstance(init_hooks, str):
+            init_hooks = init_hooks.split("\n") if init_hooks else []
+        volumes = container.get("volumes", "")
+        if isinstance(volumes, str):
+            volumes = volumes.split("\n") if volumes else []
+
+        scene = Scene(
+            name=name,
+            play_id=play_id,
+            icon=meta.get("icon", "application-x-executable"),
+            applications=apps,
+            environment_variables=dict(meta.get("environment_variables", {})),
+            workspace=workspace,
+            image=image,
+            additional_packages=additional_packages,
+            init_hooks=init_hooks,
+            volumes=volumes,
+        )
+
+        self._state.write_scene(scene)
+        self._scenes[scene.id] = scene
+        log.info("Imported scene '%s' (id=%s)", scene.name, scene.id)
+        return scene
