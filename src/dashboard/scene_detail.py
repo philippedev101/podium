@@ -1,12 +1,17 @@
 """Scene detail panel showing status, actions, apps, and resource stats."""
 
+from __future__ import annotations
+
+from typing import ClassVar
+
 import gi
-gi.require_version('Gtk', '4.0')
-gi.require_version('Adw', '1')
 
-from gi.repository import Adw, GLib, GObject, Gtk
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
 
-from core.models import Scene, SceneState, WorkspaceMode
+from gi.repository import Adw, GLib, GObject, Gtk  # noqa: E402
+
+from core.models import Scene, SceneState, WorkspaceMode  # noqa: E402
 
 _WORKSPACE_LABELS = {
     WorkspaceMode.STATIC: "Static",
@@ -15,15 +20,15 @@ _WORKSPACE_LABELS = {
 }
 
 
-@Gtk.Template(resource_path='/io/github/philippedev101/Podium/scene_detail.ui')
+@Gtk.Template(resource_path="/io/github/philippedev101/Podium/scene_detail.ui")
 class PodiumSceneDetail(Gtk.Box):
     """Detail panel for a single scene."""
 
-    __gtype_name__ = 'PodiumSceneDetail'
+    __gtype_name__ = "PodiumSceneDetail"
 
-    __gsignals__ = {
-        'edit-scene': (GObject.SignalFlags.RUN_FIRST, None, (str,)),
-        'delete-scene': (GObject.SignalFlags.RUN_FIRST, None, (str,)),
+    __gsignals__: ClassVar[dict] = {
+        "edit-scene": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
+        "delete-scene": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
     }
 
     scene_name_label = Gtk.Template.Child()
@@ -48,9 +53,9 @@ class PodiumSceneDetail(Gtk.Box):
         self._scene: Scene | None = None
         self._stats_source_id: int = 0
 
-        self.start_stop_button.connect('clicked', self._on_start_stop_clicked)
-        self.edit_button.connect('clicked', self._on_edit_clicked)
-        self.delete_button.connect('clicked', self._on_delete_clicked)
+        self.start_stop_button.connect("clicked", self._on_start_stop_clicked)
+        self.edit_button.connect("clicked", self._on_edit_clicked)
+        self.delete_button.connect("clicked", self._on_delete_clicked)
 
     def set_manager(self, manager) -> None:
         self._manager = manager
@@ -64,7 +69,10 @@ class PodiumSceneDetail(Gtk.Box):
         self.scene_icon.set_from_icon_name(scene.icon)
 
         ws_label = _WORKSPACE_LABELS.get(scene.workspace.mode, "Dynamic (New)")
-        if scene.workspace.mode == WorkspaceMode.STATIC and scene.workspace.pinned_workspace is not None:
+        if (
+            scene.workspace.mode == WorkspaceMode.STATIC
+            and scene.workspace.pinned_workspace is not None
+        ):
             ws_label += f" (Workspace {scene.workspace.pinned_workspace})"
         self.workspace_label.set_label(ws_label)
 
@@ -127,7 +135,7 @@ class PodiumSceneDetail(Gtk.Box):
         for app in scene.applications:
             row = Adw.ActionRow(title=app.id, subtitle=app.source.value)
             switch = Gtk.Switch(valign=Gtk.Align.CENTER, active=app.autolaunch)
-            switch.connect('state-set', self._on_autolaunch_toggled, app.id)
+            switch.connect("state-set", self._on_autolaunch_toggled, app.id)
             row.add_suffix(switch)
             self.apps_listbox.append(row)
 
@@ -184,8 +192,8 @@ class PodiumSceneDetail(Gtk.Box):
 
     def _on_edit_clicked(self, button) -> None:
         if self._scene:
-            self.emit('edit-scene', self._scene.id)
+            self.emit("edit-scene", self._scene.id)
 
     def _on_delete_clicked(self, button) -> None:
         if self._scene:
-            self.emit('delete-scene', self._scene.id)
+            self.emit("delete-scene", self._scene.id)

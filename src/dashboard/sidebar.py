@@ -1,12 +1,17 @@
 """Sidebar widget showing play/scene tree with selection signal."""
 
+from __future__ import annotations
+
+from typing import ClassVar
+
 import gi
-gi.require_version('Gtk', '4.0')
-gi.require_version('Adw', '1')
 
-from gi.repository import Adw, GObject, Gtk
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
 
-from core.models import Play, Scene, SceneState
+from gi.repository import Adw, GObject, Gtk  # noqa: E402
+
+from core.models import Play, Scene, SceneState  # noqa: E402
 
 _STATE_ICONS = {
     SceneState.STOPPED: "media-playback-stop-symbolic",
@@ -18,14 +23,14 @@ _STATE_ICONS = {
 }
 
 
-@Gtk.Template(resource_path='/io/github/philippedev101/Podium/sidebar.ui')
+@Gtk.Template(resource_path="/io/github/philippedev101/Podium/sidebar.ui")
 class PodiumSidebar(Gtk.Box):
     """Play/scene tree sidebar. Emits scene-selected when user picks a scene."""
 
-    __gtype_name__ = 'PodiumSidebar'
+    __gtype_name__ = "PodiumSidebar"
 
-    __gsignals__ = {
-        'scene-selected': (GObject.SignalFlags.RUN_FIRST, None, (str,)),
+    __gsignals__: ClassVar[dict] = {
+        "scene-selected": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
     }
 
     listbox = Gtk.Template.Child()
@@ -34,7 +39,7 @@ class PodiumSidebar(Gtk.Box):
         super().__init__(**kwargs)
         self._manager = None
         self._scene_rows: dict[str, Adw.ActionRow] = {}
-        self.listbox.connect('row-activated', self._on_row_activated)
+        self.listbox.connect("row-activated", self._on_row_activated)
 
     def set_manager(self, manager) -> None:
         self._manager = manager
@@ -100,6 +105,6 @@ class PodiumSidebar(Gtk.Box):
 
     def _on_row_activated(self, listbox, row) -> None:
         """Handle row activation in the main listbox."""
-        scene_id = getattr(row, 'scene_id', None)
+        scene_id = getattr(row, "scene_id", None)
         if scene_id is not None:
-            self.emit('scene-selected', scene_id)
+            self.emit("scene-selected", scene_id)

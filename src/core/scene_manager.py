@@ -1,7 +1,6 @@
 """Scene CRUD, state machine, in-memory cache, and app management."""
 
 from pathlib import Path
-from typing import Optional
 
 import yaml
 
@@ -13,7 +12,7 @@ from core.exceptions import (
     SceneNotFound,
 )
 from core.log_config import get_logger
-from core.models import AppSource, Application, Scene, SceneState, WorkspaceConfig
+from core.models import Application, AppSource, Scene, SceneState, WorkspaceConfig
 from core.state_manager import StateManager
 
 log = get_logger("scene_manager")
@@ -32,9 +31,7 @@ _VALID_TRANSITIONS: dict[SceneState, set[SceneState]] = {
 class SceneManager:
     """Manages Scene lifecycle, state machine, and application configuration."""
 
-    def __init__(
-        self, state_manager: StateManager, container_engine: ContainerEngine
-    ) -> None:
+    def __init__(self, state_manager: StateManager, container_engine: ContainerEngine) -> None:
         self._state = state_manager
         self._engine = container_engine
         self._scenes: dict[str, Scene] = {}  # id -> Scene
@@ -70,9 +67,7 @@ class SceneManager:
             else:
                 scene.state = SceneState.STOPPED
         except Exception as e:
-            log.warning(
-                "Could not sync runtime state for '%s': %s", scene.name, e
-            )
+            log.warning("Could not sync runtime state for '%s': %s", scene.name, e)
             scene.state = SceneState.STOPPED
 
     # --- CRUD ---
@@ -91,7 +86,7 @@ class SceneManager:
                 return scene
         raise SceneNotFound(f"Scene '{name}' not found")
 
-    def list_scenes(self, play_id: Optional[str] = None) -> list[Scene]:
+    def list_scenes(self, play_id: str | None = None) -> list[Scene]:
         """List all scenes, optionally filtered by play_id."""
         scenes = list(self._scenes.values())
         if play_id is not None:
@@ -155,7 +150,7 @@ class SceneManager:
     # --- State machine ---
 
     def transition_state(
-        self, scene_id: str, new_state: SceneState, error_message: Optional[str] = None
+        self, scene_id: str, new_state: SceneState, error_message: str | None = None
     ) -> None:
         """Transition a scene to a new state, enforcing valid transitions."""
         scene = self.get_scene(scene_id)
@@ -170,9 +165,7 @@ class SceneManager:
         scene.state = new_state
         scene.error_message = error_message if new_state == SceneState.ERROR else None
 
-        log.info(
-            "Scene '%s' state: %s -> %s", scene.name, old_state.value, new_state.value
-        )
+        log.info("Scene '%s' state: %s -> %s", scene.name, old_state.value, new_state.value)
 
     def dismiss_error(self, scene_id: str) -> None:
         """Reset a scene from ERROR state back to STOPPED."""
@@ -186,8 +179,7 @@ class SceneManager:
     # --- Application management ---
 
     def add_application(
-        self, scene_id: str, app_id: str, source: AppSource = AppSource.APT,
-        autolaunch: bool = True
+        self, scene_id: str, app_id: str, source: AppSource = AppSource.APT, autolaunch: bool = True
     ) -> None:
         """Add an application to a scene."""
         scene = self.get_scene(scene_id)
@@ -232,7 +224,9 @@ class SceneManager:
                 self._state.write_scene(scene)
                 log.debug(
                     "Toggled autolaunch for '%s' in '%s': %s",
-                    app_id, scene.name, app.autolaunch,
+                    app_id,
+                    scene.name,
+                    app.autolaunch,
                 )
                 return app.autolaunch
         raise SceneNotFound(f"App '{app_id}' not found in scene")
@@ -244,9 +238,7 @@ class SceneManager:
 
     # --- Import / Export ---
 
-    def export_scene(
-        self, scene_id: str, output_path: str, version: str = "0.1.0"
-    ) -> str:
+    def export_scene(self, scene_id: str, output_path: str, version: str = "0.1.0") -> str:
         """Export a scene to a portable YAML file.
 
         Returns the absolute path of the written file.
@@ -306,7 +298,9 @@ class SceneManager:
         meta = doc.get("scene_metadata")
         container = doc.get("container_definition")
         if not isinstance(meta, dict) or not isinstance(container, dict):
-            raise ConfigurationFileError("Invalid export file: missing scene_metadata or container_definition")
+            raise ConfigurationFileError(
+                "Invalid export file: missing scene_metadata or container_definition"
+            )
 
         name = meta.get("name", "")
         if not name:

@@ -7,6 +7,7 @@ class PodiumError(Exception):
 
 # --- Prerequisite errors ---
 
+
 class PodmanServiceUnavailable(PodiumError):
     """The Podman socket is not reachable."""
 
@@ -20,6 +21,7 @@ class IncompatibleDistroboxVersion(PodiumError):
 
 
 # --- Container errors ---
+
 
 class ContainerNotFound(PodiumError):
     """The requested container does not exist."""
@@ -39,6 +41,7 @@ class ContainerCreationFailed(PodiumError):
 
 # --- Configuration errors ---
 
+
 class ConfigurationFileError(PodiumError):
     """A configuration file could not be read or parsed."""
 
@@ -57,6 +60,7 @@ class DuplicateName(PodiumError):
 
 # --- Workflow errors ---
 
+
 class ContainerImageNotFound(PodiumError):
     """The specified container image could not be pulled."""
 
@@ -70,6 +74,7 @@ class ApplicationLaunchFailed(PodiumError):
 
 
 # --- State errors ---
+
 
 class InvalidStateTransition(PodiumError):
     """The requested state transition is not valid."""

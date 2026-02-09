@@ -1,6 +1,7 @@
 """File I/O layer for Podium configuration (INI, JSON, atomic writes)."""
 
 import configparser
+import contextlib
 import json
 import os
 import re
@@ -8,17 +9,17 @@ import tempfile
 
 from core.exceptions import ConfigurationFileError, PlayNotFound, SceneNotFound
 from core.log_config import get_logger
-from core.models import AppSource, Application, Play, Scene, WorkspaceConfig
+from core.models import Application, AppSource, Play, Scene
 
 log = get_logger("state_manager")
 
-_SAFE_FILENAME_RE = re.compile(r'[^\w\s\-]')
+_SAFE_FILENAME_RE = re.compile(r"[^\w\s\-]")
 
 
 def _safe_filename(name: str) -> str:
     """Normalize a name for filesystem use."""
-    name = _SAFE_FILENAME_RE.sub('', name)
-    name = name.strip().replace(' ', '_')
+    name = _SAFE_FILENAME_RE.sub("", name)
+    name = name.strip().replace(" ", "_")
     return name or "unnamed"
 
 
@@ -26,9 +27,7 @@ class StateManager:
     """Exclusive interface for all Podium filesystem operations."""
 
     def __init__(self, config_dir: str | None = None) -> None:
-        self._config_dir = config_dir or os.path.join(
-            os.path.expanduser("~"), ".config", "podium"
-        )
+        self._config_dir = config_dir or os.path.join(os.path.expanduser("~"), ".config", "podium")
         self._scenes_dir = os.path.join(self._config_dir, "scenes")
         self._metadata_dir = os.path.join(self._config_dir, "metadata")
         self._plays_dir = os.path.join(self._config_dir, "plays")
@@ -49,10 +48,8 @@ class StateManager:
                 f.write(content)
             os.replace(tmp_path, path)
         except BaseException:
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(tmp_path)
-            except OSError:
-                pass
             raise
 
     def _write_json(self, path: str, data: dict) -> None:
@@ -60,7 +57,7 @@ class StateManager:
 
     def _read_json(self, path: str) -> dict:
         try:
-            with open(path, "r") as f:
+            with open(path) as f:
                 return json.load(f)
         except (OSError, json.JSONDecodeError) as e:
             raise ConfigurationFileError(f"Cannot read {path}: {e}") from e
@@ -148,9 +145,7 @@ class StateManager:
         try:
             config.read(ini_path)
         except configparser.Error as e:
-            raise ConfigurationFileError(
-                f"Cannot parse {ini_path}: {e}"
-            ) from e
+            raise ConfigurationFileError(f"Cannot parse {ini_path}: {e}") from e
 
         # The section name is the scene name
         section = scene.name
@@ -169,14 +164,10 @@ class StateManager:
             scene.additional_packages = raw.split()
         if config.has_option(section, "init_hooks"):
             raw = config.get(section, "init_hooks")
-            scene.init_hooks = [
-                line.strip() for line in raw.splitlines() if line.strip()
-            ]
+            scene.init_hooks = [line.strip() for line in raw.splitlines() if line.strip()]
         if config.has_option(section, "volumes"):
             raw = config.get(section, "volumes")
-            scene.volumes = [
-                line.strip() for line in raw.splitlines() if line.strip()
-            ]
+            scene.volumes = [line.strip() for line in raw.splitlines() if line.strip()]
 
     def write_scene(self, scene: Scene) -> None:
         """Write both the metadata.json and distrobox.ini for a scene."""
@@ -197,6 +188,7 @@ class StateManager:
     def _config_to_string(self, config: configparser.ConfigParser) -> str:
         """Serialize a ConfigParser to string without the DEFAULT section header."""
         import io
+
         buf = io.StringIO()
         config.write(buf)
         return buf.getvalue()
@@ -220,19 +212,14 @@ class StateManager:
     def reconcile_scene(self, scene: Scene) -> bool:
         """Sync APT packages between INI and metadata. Returns True if changed."""
         ini_apps = set(scene.additional_packages)
-        meta_apps = {
-            app.id for app in scene.applications
-            if app.source == AppSource.APT
-        }
+        meta_apps = {app.id for app in scene.applications if app.source == AppSource.APT}
 
         changed = False
 
         # Apps added manually to .ini but not in metadata
         added_to_ini = ini_apps - meta_apps
         for app_id in added_to_ini:
-            scene.applications.append(
-                Application(id=app_id, source=AppSource.APT, autolaunch=True)
-            )
+            scene.applications.append(Application(id=app_id, source=AppSource.APT, autolaunch=True))
             log.info("Reconciliation: added '%s' from INI to metadata", app_id)
             changed = True
 
@@ -240,7 +227,8 @@ class StateManager:
         removed_from_ini = meta_apps - ini_apps
         if removed_from_ini:
             scene.applications = [
-                app for app in scene.applications
+                app
+                for app in scene.applications
                 if not (app.source == AppSource.APT and app.id in removed_from_ini)
             ]
             for app_id in removed_from_ini:

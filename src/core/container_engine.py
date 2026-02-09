@@ -6,7 +6,7 @@ import os
 import socket
 import subprocess
 import threading
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from core.exceptions import (
     ContainerAlreadyRunning,
@@ -37,9 +37,12 @@ class UnixSocketHTTPConnection(http.client.HTTPConnection):
         self.sock.connect(self._socket_path)
 
 
-def run_in_thread(func: Callable, *args, callback: Optional[Callable] = None) -> threading.Thread:
+def run_in_thread(
+    func: Callable[..., object], *args: object, callback: Callable[..., object] | None = None
+) -> threading.Thread:
     """Run a blocking function on a daemon thread. Calls callback(result, error) when done."""
-    def wrapper():
+
+    def wrapper() -> None:
         try:
             result = func(*args)
             if callback:
@@ -117,6 +120,7 @@ class ContainerEngine:
             raise ContainerNotFound(f"Container '{name}' not found")
         if status != 200:
             raise PodiumError(f"Failed to inspect container '{name}': {data}")
+        assert isinstance(data, dict)
         state = data.get("State", {})
         return ContainerInfo(
             id=data.get("Id", ""),
@@ -161,16 +165,19 @@ class ContainerEngine:
 
     def get_container_stats(self, name: str) -> ContainerStats:
         """Get resource usage for a running container."""
-        status, data = self._request(
-            "GET", f"/containers/{name}/stats?stream=false"
-        )
+        status, data = self._request("GET", f"/containers/{name}/stats?stream=false")
         if status == 404:
             raise ContainerNotFound(f"Container '{name}' not found")
         if status != 200:
             raise PodiumError(f"Failed to get stats for '{name}': {data}")
 
-        stats = data.get("Stats", [data]) if isinstance(data, dict) else data
-        entry = stats[0] if stats else {}
+        if isinstance(data, dict):
+            stats = data.get("Stats", [data])
+        elif isinstance(data, list):
+            stats = data
+        else:
+            stats = [{}]
+        entry: dict = stats[0] if stats else {}
 
         return ContainerStats(
             cpu_percent=entry.get("CPU", 0.0),
@@ -194,6 +201,7 @@ class ContainerEngine:
         if status != 201:
             raise PodiumError(f"Failed to create exec in '{name}': {data}")
 
+        assert isinstance(data, dict)
         exec_id = data.get("Id", "")
 
         # Start exec instance
@@ -203,7 +211,7 @@ class ContainerEngine:
         )
 
         # Get exit code
-        inspect_status, inspect_data = self._request("GET", f"/exec/{exec_id}/json")
+        _inspect_status, inspect_data = self._request("GET", f"/exec/{exec_id}/json")
         exit_code = inspect_data.get("ExitCode", -1) if isinstance(inspect_data, dict) else -1
 
         output_str = output if isinstance(output, str) else json.dumps(output)
@@ -219,15 +227,17 @@ class ContainerEngine:
             return []
 
         containers = []
-        for entry in (data if isinstance(data, list) else []):
+        for entry in data if isinstance(data, list) else []:
             names = entry.get("Names", [])
             name = names[0] if names else entry.get("Id", "")[:12]
-            containers.append(ContainerInfo(
-                id=entry.get("Id", ""),
-                name=name,
-                status=entry.get("State", "unknown"),
-                image=entry.get("Image", ""),
-            ))
+            containers.append(
+                ContainerInfo(
+                    id=entry.get("Id", ""),
+                    name=name,
+                    status=entry.get("State", "unknown"),
+                    image=entry.get("Image", ""),
+                )
+            )
         return containers
 
     # --- Distrobox CLI methods ---
@@ -254,9 +264,7 @@ class ContainerEngine:
         """Get the installed distrobox version string."""
         result = self._run_subprocess(["distrobox", "version"])
         if result.returncode != 0:
-            raise DistroboxNotFound(
-                f"distrobox version failed: {result.stderr}"
-            )
+            raise DistroboxNotFound(f"distrobox version failed: {result.stderr}")
         # Parse version from output (e.g., "distrobox: 1.7.2.1")
         for line in result.stdout.splitlines():
             if "distrobox:" in line.lower():
@@ -283,29 +291,24 @@ class ContainerEngine:
 
     def create_containers_from_config(self, ini_path: str) -> None:
         """Run distrobox-assemble to create/update containers from an INI file."""
-        result = self._run_subprocess([
-            "distrobox-assemble", "create", "--file", ini_path
-        ])
+        result = self._run_subprocess(["distrobox-assemble", "create", "--file", ini_path])
         if result.returncode != 0:
-            raise ContainerCreationFailed(
-                f"distrobox-assemble failed: {result.stderr}"
-            )
+            raise ContainerCreationFailed(f"distrobox-assemble failed: {result.stderr}")
         log.info("Created containers from %s", ini_path)
 
     def exec_in_distrobox(self, container_name: str, command: str) -> tuple[int, str]:
         """Execute a command inside a distrobox container. Returns (exit_code, output)."""
-        result = self._run_subprocess([
-            "distrobox-enter", container_name, "--", "sh", "-c", command
-        ])
+        result = self._run_subprocess(
+            ["distrobox-enter", container_name, "--", "sh", "-c", command]
+        )
         output = result.stdout + result.stderr
         return result.returncode, output
 
     def export_application(self, container_name: str, app_name: str) -> None:
         """Export a .desktop file from a distrobox container to the host."""
-        result = self._run_subprocess([
-            "distrobox-enter", container_name, "--",
-            "distrobox-export", "--app", app_name
-        ])
+        result = self._run_subprocess(
+            ["distrobox-enter", container_name, "--", "distrobox-export", "--app", app_name]
+        )
         if result.returncode != 0:
             raise PodiumError(
                 f"Failed to export app '{app_name}' from '{container_name}': {result.stderr}"
@@ -314,12 +317,18 @@ class ContainerEngine:
 
     def unexport_application(self, container_name: str, app_name: str) -> None:
         """Remove an exported .desktop file from the host."""
-        result = self._run_subprocess([
-            "distrobox-enter", container_name, "--",
-            "distrobox-export", "--app", app_name, "--delete"
-        ])
+        result = self._run_subprocess(
+            [
+                "distrobox-enter",
+                container_name,
+                "--",
+                "distrobox-export",
+                "--app",
+                app_name,
+                "--delete",
+            ]
+        )
         if result.returncode != 0:
             log.warning(
-                "Failed to unexport app '%s' from '%s': %s",
-                app_name, container_name, result.stderr
+                "Failed to unexport app '%s' from '%s': %s", app_name, container_name, result.stderr
             )

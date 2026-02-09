@@ -3,10 +3,18 @@
 import pytest
 import yaml
 
-from core.exceptions import ConfigurationFileError, DuplicateName, InvalidStateTransition, SceneNotFound
-from core.models import AppSource, Application, ContainerInfo, Scene, SceneState, WorkspaceConfig, WorkspaceMode
-from core.state_manager import StateManager
-
+from core.exceptions import (
+    ConfigurationFileError,
+    DuplicateName,
+    InvalidStateTransition,
+    SceneNotFound,
+)
+from core.models import (
+    AppSource,
+    ContainerInfo,
+    Scene,
+    SceneState,
+)
 
 # --- Load / sync ---
 
@@ -98,8 +106,8 @@ class TestSceneCRUD:
         assert len(scene_manager.list_scenes()) == 2
 
     def test_list_scenes_by_play(self, scene_manager):
-        s1 = scene_manager.create_scene("s1", play_id="p1")
-        s2 = scene_manager.create_scene("s2", play_id="p2")
+        _s1 = scene_manager.create_scene("s1", play_id="p1")
+        _s2 = scene_manager.create_scene("s2", play_id="p2")
         result = scene_manager.list_scenes(play_id="p1")
         assert len(result) == 1
         assert result[0].name == "s1"
@@ -305,7 +313,8 @@ class TestExportScene:
         out = str(tmp_path / "export.yml")
         scene_manager.export_scene(scene.id, out)
 
-        doc = yaml.safe_load(open(out))
+        with open(out) as f:
+            doc = yaml.safe_load(f)
         assert doc["podium_export_version"] == "1.0"
         assert "exported_by" in doc
         assert "scene_metadata" in doc
@@ -316,7 +325,8 @@ class TestExportScene:
         out = str(tmp_path / "export.yml")
         scene_manager.export_scene(scene.id, out)
 
-        doc = yaml.safe_load(open(out))
+        with open(out) as f:
+            doc = yaml.safe_load(f)
         meta = doc["scene_metadata"]
         assert "id" not in meta
         assert "play_id" not in meta
@@ -328,7 +338,8 @@ class TestExportScene:
         out = str(tmp_path / "export.yml")
         scene_manager.export_scene(scene.id, out)
 
-        doc = yaml.safe_load(open(out))
+        with open(out) as f:
+            doc = yaml.safe_load(f)
         meta = doc["scene_metadata"]
         assert len(meta["applications"]) == 1
         assert meta["applications"][0]["id"] == "vim"
@@ -344,7 +355,8 @@ class TestExportScene:
         out = str(tmp_path / "export.yml")
         scene_manager.export_scene(scene.id, out)
 
-        doc = yaml.safe_load(open(out))
+        with open(out) as f:
+            doc = yaml.safe_load(f)
         container = doc["container_definition"]
         assert container["image"] == "alpine:3.19"
         assert "vim" in container["additional_packages"]
@@ -362,7 +374,8 @@ class TestImportScene:
         doc = {
             "podium_export_version": version,
             "exported_by": "Podium v0.1.0",
-            "scene_metadata": meta or {
+            "scene_metadata": meta
+            or {
                 "name": "imported",
                 "icon": "application-x-executable",
                 "applications": [],
@@ -409,7 +422,12 @@ class TestImportScene:
         scene_manager.create_scene("dup-name")
         yml = self._write_export(
             tmp_path / "dup.yml",
-            meta={"name": "dup-name", "applications": [], "environment_variables": {}, "workspace": {"mode": "dynamic-new"}},
+            meta={
+                "name": "dup-name",
+                "applications": [],
+                "environment_variables": {},
+                "workspace": {"mode": "dynamic-new"},
+            },
         )
         with pytest.raises(DuplicateName):
             scene_manager.import_scene(str(yml), conflict="cancel")
@@ -419,7 +437,12 @@ class TestImportScene:
         old_id = existing.id
         yml = self._write_export(
             tmp_path / "overwrite.yml",
-            meta={"name": "overwrite-me", "applications": [], "environment_variables": {}, "workspace": {"mode": "dynamic-new"}},
+            meta={
+                "name": "overwrite-me",
+                "applications": [],
+                "environment_variables": {},
+                "workspace": {"mode": "dynamic-new"},
+            },
             container={"image": "new:2.0"},
         )
         imported = scene_manager.import_scene(str(yml), conflict="overwrite")
@@ -434,7 +457,12 @@ class TestImportScene:
         scene_manager.create_scene("rename-me")
         yml = self._write_export(
             tmp_path / "rename.yml",
-            meta={"name": "rename-me", "applications": [], "environment_variables": {}, "workspace": {"mode": "dynamic-new"}},
+            meta={
+                "name": "rename-me",
+                "applications": [],
+                "environment_variables": {},
+                "workspace": {"mode": "dynamic-new"},
+            },
         )
         imported = scene_manager.import_scene(str(yml), conflict="rename")
         assert imported.name == "rename-me (1)"
@@ -444,7 +472,12 @@ class TestImportScene:
         scene_manager.create_scene("inc (1)")
         yml = self._write_export(
             tmp_path / "inc.yml",
-            meta={"name": "inc", "applications": [], "environment_variables": {}, "workspace": {"mode": "dynamic-new"}},
+            meta={
+                "name": "inc",
+                "applications": [],
+                "environment_variables": {},
+                "workspace": {"mode": "dynamic-new"},
+            },
         )
         imported = scene_manager.import_scene(str(yml), conflict="rename")
         assert imported.name == "inc (2)"

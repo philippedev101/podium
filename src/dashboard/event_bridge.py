@@ -30,6 +30,7 @@ class EventBridge:
 
     def _make_handler(self, event_type: EventType):
         """Create a thread-safe handler that dispatches via GLib.idle_add."""
+
         def handler(_event, **kwargs):
             frozen = dict(kwargs)
 

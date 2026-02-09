@@ -7,8 +7,33 @@ requires-python = ">=3.12"
 dependencies = ["pyyaml>=6.0"]
 
 [dependency-groups]
-dev = ["pytest>=8.0", "pytest-cov>=5.0"]
+dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.9.0", "mypy>=1.13"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["core", "cli", "dashboard"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+packages = ["core", "cli"]
+disallow_untyped_defs = true
+exclude = ["src/dashboard/"]
+
+[[tool.mypy.overrides]]
+module = "core.dbus_service"
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = ["gi.*", "yaml"]
+ignore_missing_imports = true

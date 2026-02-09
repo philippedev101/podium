@@ -1,8 +1,9 @@
 """Top-level orchestrator with event bus for the Podium application."""
 
+import contextlib
 import threading
+from collections.abc import Callable
 from enum import Enum
-from typing import Callable, Optional
 
 from core.container_engine import ContainerEngine, run_in_thread
 from core.exceptions import (
@@ -11,7 +12,7 @@ from core.exceptions import (
     PodiumError,
 )
 from core.log_config import get_logger, setup_logging
-from core.models import AppSource, Play, Scene, SceneState
+from core.models import Play, Scene, SceneState
 from core.play_manager import PlayManager
 from core.scene_manager import SceneManager
 from core.state_manager import StateManager
@@ -21,6 +22,7 @@ log = get_logger("podium_manager")
 
 class EventType(Enum):
     """Events emitted by PodiumManager."""
+
     SCENE_STATE_CHANGED = "scene_state_changed"
     SCENE_CREATED = "scene_created"
     SCENE_DELETED = "scene_deleted"
@@ -42,8 +44,8 @@ class PodiumManager:
 
     def __init__(
         self,
-        config_dir: Optional[str] = None,
-        socket_path: Optional[str] = None,
+        config_dir: str | None = None,
+        socket_path: str | None = None,
         debug: bool = False,
     ) -> None:
         setup_logging(debug=debug)
@@ -85,12 +87,10 @@ class PodiumManager:
         """Remove a subscription."""
         with self._lock:
             if event in self._subscribers:
-                try:
+                with contextlib.suppress(ValueError):
                     self._subscribers[event].remove(callback)
-                except ValueError:
-                    pass
 
-    def emit(self, event: EventType, **kwargs) -> None:
+    def emit(self, event: EventType, **kwargs: object) -> None:
         """Emit an event to all subscribers. Thread-safe."""
         with self._lock:
             callbacks = list(self._subscribers.get(event, []))
@@ -113,6 +113,7 @@ class PodiumManager:
         # Check Podman socket
         if not self._container_engine.check_podman_available():
             from core.exceptions import PodmanServiceUnavailable
+
             error = PodmanServiceUnavailable(
                 "Podman socket is not available. "
                 "Enable it with: systemctl --user enable --now podman.socket"
@@ -153,11 +154,9 @@ class PodiumManager:
                 ini_path = self._state_manager.get_scene_ini_path(scene.name)
                 self._container_engine.create_containers_from_config(ini_path)
 
-            # Start the container
-            try:
+            # Start the container (ignore if already running)
+            with contextlib.suppress(ContainerAlreadyRunning):
                 self._container_engine.start_container(scene.name)
-            except ContainerAlreadyRunning:
-                pass  # already running, that's fine
 
             # Launch autolaunch apps
             autolaunch = self._scene_manager.get_autolaunch_apps(scene_id)
@@ -175,12 +174,10 @@ class PodiumManager:
 
         except PodiumError as e:
             log.error("Failed to launch scene '%s': %s", scene.name, e)
-            try:
+            with contextlib.suppress(Exception):
                 self._scene_manager.transition_state(
                     scene_id, SceneState.ERROR, error_message=str(e)
                 )
-            except Exception:
-                pass
             self.emit(EventType.SCENE_STATE_CHANGED, scene=scene)
             self.emit(EventType.ERROR_OCCURRED, error=e, scene=scene)
             raise
@@ -194,10 +191,9 @@ class PodiumManager:
             self._scene_manager.transition_state(scene_id, SceneState.STOPPING)
             self.emit(EventType.SCENE_STATE_CHANGED, scene=scene)
 
-            try:
+            # Stop the container (ignore if already stopped)
+            with contextlib.suppress(ContainerAlreadyStopped):
                 self._container_engine.stop_container(scene.name)
-            except ContainerAlreadyStopped:
-                pass  # already stopped, that's fine
 
             self._scene_manager.transition_state(scene_id, SceneState.STOPPED)
             self.emit(EventType.SCENE_STATE_CHANGED, scene=scene)
@@ -205,25 +201,21 @@ class PodiumManager:
 
         except PodiumError as e:
             log.error("Failed to stop scene '%s': %s", scene.name, e)
-            try:
+            with contextlib.suppress(Exception):
                 self._scene_manager.transition_state(
                     scene_id, SceneState.ERROR, error_message=str(e)
                 )
-            except Exception:
-                pass
             self.emit(EventType.SCENE_STATE_CHANGED, scene=scene)
             self.emit(EventType.ERROR_OCCURRED, error=e, scene=scene)
             raise
 
     def launch_scene_async(
-        self, scene_id: str, callback: Optional[Callable] = None
+        self, scene_id: str, callback: Callable | None = None
     ) -> threading.Thread:
         """Launch a scene on a background thread."""
         return run_in_thread(self.launch_scene, scene_id, callback=callback)
 
-    def stop_scene_async(
-        self, scene_id: str, callback: Optional[Callable] = None
-    ) -> threading.Thread:
+    def stop_scene_async(self, scene_id: str, callback: Callable | None = None) -> threading.Thread:
         """Stop a scene on a background thread."""
         return run_in_thread(self.stop_scene, scene_id, callback=callback)
 
@@ -253,9 +245,7 @@ class PodiumManager:
 
     # --- Scene convenience wrappers (with events) ---
 
-    def create_scene(
-        self, name: str, play_id: str = "", image: str = "ubuntu:24.04"
-    ) -> Scene:
+    def create_scene(self, name: str, play_id: str = "", image: str = "ubuntu:24.04") -> Scene:
         scene = self._scene_manager.create_scene(name, play_id, image)
         self.emit(EventType.SCENE_CREATED, scene=scene)
         self.emit(EventType.SCENES_CHANGED)
@@ -278,13 +268,9 @@ class PodiumManager:
 
     def export_scene(self, scene_id: str, output_path: str) -> str:
         """Export a scene to a portable YAML file. Returns the output path."""
-        return self._scene_manager.export_scene(
-            scene_id, output_path, version="0.1.0"
-        )
+        return self._scene_manager.export_scene(scene_id, output_path, version="0.1.0")
 
-    def import_scene(
-        self, yaml_path: str, play_id: str = "", conflict: str = "cancel"
-    ) -> Scene:
+    def import_scene(self, yaml_path: str, play_id: str = "", conflict: str = "cancel") -> Scene:
         """Import a scene from a portable YAML file."""
         scene = self._scene_manager.import_scene(yaml_path, play_id, conflict)
         self.emit(EventType.SCENE_CREATED, scene=scene)

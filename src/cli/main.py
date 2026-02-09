@@ -1,12 +1,19 @@
 """Podium CLI — manage containerized environments from the terminal."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
 import sys
+from typing import TYPE_CHECKING, Any
 
-from core.exceptions import PodiumError, SceneNotFound
-from core.models import AppSource
+from core.exceptions import PodiumError
+from core.models import Application, AppSource
+
+if TYPE_CHECKING:
+    from core.models import Scene
+    from core.podium_manager import PodiumManager
 
 
 def _print_table(headers: list[str], rows: list[list[str]]) -> None:
@@ -24,7 +31,7 @@ def _print_table(headers: list[str], rows: list[list[str]]) -> None:
         print("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)))
 
 
-def _print_json(data) -> None:
+def _print_json(data: Any) -> None:
     """Print data as formatted JSON."""
     print(json.dumps(data, indent=2))
 
@@ -41,13 +48,13 @@ def _confirm(message: str, yes: bool = False) -> bool:
     return answer in ("y", "yes")
 
 
-def _resolve_play_id(manager, name: str) -> str:
+def _resolve_play_id(manager: PodiumManager, name: str) -> str:
     """Resolve a play name to its ID."""
     play = manager.plays.get_play(name)
     return play.id
 
 
-def _find_app(scene, app_name: str):
+def _find_app(scene: Scene, app_name: str) -> Application | None:
     """Find an application in a scene by name."""
     for app in scene.applications:
         if app.id == app_name:
@@ -55,19 +62,20 @@ def _find_app(scene, app_name: str):
     return None
 
 
-def _format_bytes(n: int) -> str:
+def _format_bytes(n: int | float) -> str:
     """Format bytes into a human-readable string."""
+    value = float(n)
     for unit in ("B", "KiB", "MiB", "GiB"):
-        if n < 1024:
-            return f"{n:.1f} {unit}"
-        n /= 1024
-    return f"{n:.1f} TiB"
+        if value < 1024:
+            return f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{value:.1f} TiB"
 
 
 # --- Play commands ---
 
 
-def cmd_play_list(manager, args) -> int:
+def cmd_play_list(manager: PodiumManager, args: argparse.Namespace) -> int:
     plays = manager.plays.list_plays()
     scenes = manager.scenes.list_scenes()
 
@@ -91,7 +99,7 @@ def cmd_play_list(manager, args) -> int:
     return 0
 
 
-def cmd_play_create(manager, args) -> int:
+def cmd_play_create(manager: PodiumManager, args: argparse.Namespace) -> int:
     play = manager.create_play(args.name)
     if args.json:
         _print_json(play.to_dict())
@@ -100,7 +108,7 @@ def cmd_play_create(manager, args) -> int:
     return 0
 
 
-def cmd_play_rename(manager, args) -> int:
+def cmd_play_rename(manager: PodiumManager, args: argparse.Namespace) -> int:
     play = manager.rename_play(args.old_name, args.new_name)
     if args.json:
         _print_json(play.to_dict())
@@ -109,7 +117,7 @@ def cmd_play_rename(manager, args) -> int:
     return 0
 
 
-def cmd_play_delete(manager, args) -> int:
+def cmd_play_delete(manager: PodiumManager, args: argparse.Namespace) -> int:
     if not _confirm(f"Delete play '{args.name}'?", args.yes):
         print("Aborted.")
         return 1
@@ -124,7 +132,7 @@ def cmd_play_delete(manager, args) -> int:
 # --- Scene commands ---
 
 
-def cmd_scene_list(manager, args) -> int:
+def cmd_scene_list(manager: PodiumManager, args: argparse.Namespace) -> int:
     play_id = None
     if args.play:
         play_id = _resolve_play_id(manager, args.play)
@@ -135,14 +143,16 @@ def cmd_scene_list(manager, args) -> int:
     if args.json:
         data = []
         for s in scenes:
-            data.append({
-                "name": s.name,
-                "id": s.id,
-                "state": s.state.value,
-                "image": s.image,
-                "play": plays.get(s.play_id, ""),
-                "apps": len(s.applications),
-            })
+            data.append(
+                {
+                    "name": s.name,
+                    "id": s.id,
+                    "state": s.state.value,
+                    "image": s.image,
+                    "play": plays.get(s.play_id, ""),
+                    "apps": len(s.applications),
+                }
+            )
         _print_json(data)
         return 0
 
@@ -158,7 +168,7 @@ def cmd_scene_list(manager, args) -> int:
     return 0
 
 
-def cmd_scene_create(manager, args) -> int:
+def cmd_scene_create(manager: PodiumManager, args: argparse.Namespace) -> int:
     play_id = ""
     if args.play:
         play_id = _resolve_play_id(manager, args.play)
@@ -173,7 +183,7 @@ def cmd_scene_create(manager, args) -> int:
     return 0
 
 
-def cmd_scene_start(manager, args) -> int:
+def cmd_scene_start(manager: PodiumManager, args: argparse.Namespace) -> int:
     scene = manager.scenes.get_scene_by_name(args.name)
     print(f"Starting scene '{scene.name}'...")
     manager.launch_scene(scene.id)
@@ -184,7 +194,7 @@ def cmd_scene_start(manager, args) -> int:
     return 0
 
 
-def cmd_scene_stop(manager, args) -> int:
+def cmd_scene_stop(manager: PodiumManager, args: argparse.Namespace) -> int:
     scene = manager.scenes.get_scene_by_name(args.name)
     print(f"Stopping scene '{scene.name}'...")
     manager.stop_scene(scene.id)
@@ -195,7 +205,7 @@ def cmd_scene_stop(manager, args) -> int:
     return 0
 
 
-def cmd_scene_delete(manager, args) -> int:
+def cmd_scene_delete(manager: PodiumManager, args: argparse.Namespace) -> int:
     scene = manager.scenes.get_scene_by_name(args.name)
     if not _confirm(f"Delete scene '{scene.name}'?", args.yes):
         print("Aborted.")
@@ -208,13 +218,13 @@ def cmd_scene_delete(manager, args) -> int:
     return 0
 
 
-def cmd_scene_status(manager, args) -> int:
+def cmd_scene_status(manager: PodiumManager, args: argparse.Namespace) -> int:
     scene = manager.scenes.get_scene_by_name(args.name)
     plays = {p.id: p.name for p in manager.plays.list_plays()}
     play_name = plays.get(scene.play_id, "")
 
     if args.json:
-        data = {
+        data: dict[str, Any] = {
             "name": scene.name,
             "id": scene.id,
             "state": scene.state.value,
@@ -255,7 +265,7 @@ def cmd_scene_status(manager, args) -> int:
             stats = manager.engine.get_container_stats(scene.name)
             mem_used = _format_bytes(stats.mem_usage_bytes)
             mem_limit = _format_bytes(stats.mem_limit_bytes)
-            print(f"\nResources:")
+            print("\nResources:")
             print(f"  CPU:    {stats.cpu_percent:.1f}%")
             print(f"  Memory: {mem_used} / {mem_limit}")
         except PodiumError:
@@ -264,7 +274,7 @@ def cmd_scene_status(manager, args) -> int:
     return 0
 
 
-def cmd_scene_add_app(manager, args) -> int:
+def cmd_scene_add_app(manager: PodiumManager, args: argparse.Namespace) -> int:
     scene = manager.scenes.get_scene_by_name(args.scene)
     source = AppSource(args.source) if args.source else AppSource.APT
     manager.scenes.add_application(scene.id, args.name, source=source)
@@ -275,7 +285,7 @@ def cmd_scene_add_app(manager, args) -> int:
     return 0
 
 
-def cmd_scene_remove_app(manager, args) -> int:
+def cmd_scene_remove_app(manager: PodiumManager, args: argparse.Namespace) -> int:
     scene = manager.scenes.get_scene_by_name(args.scene)
     manager.scenes.remove_application(scene.id, args.name)
     if args.json:
@@ -285,7 +295,7 @@ def cmd_scene_remove_app(manager, args) -> int:
     return 0
 
 
-def cmd_scene_enable_app(manager, args) -> int:
+def cmd_scene_enable_app(manager: PodiumManager, args: argparse.Namespace) -> int:
     scene = manager.scenes.get_scene_by_name(args.scene)
     app = _find_app(scene, args.name)
     if app is None:
@@ -300,7 +310,7 @@ def cmd_scene_enable_app(manager, args) -> int:
     return 0
 
 
-def cmd_scene_disable_app(manager, args) -> int:
+def cmd_scene_disable_app(manager: PodiumManager, args: argparse.Namespace) -> int:
     scene = manager.scenes.get_scene_by_name(args.scene)
     app = _find_app(scene, args.name)
     if app is None:
@@ -315,7 +325,7 @@ def cmd_scene_disable_app(manager, args) -> int:
     return 0
 
 
-def cmd_scene_export(manager, args) -> int:
+def cmd_scene_export(manager: PodiumManager, args: argparse.Namespace) -> int:
     scene = manager.scenes.get_scene_by_name(args.name)
     output = args.output or f"{scene.name}.podium.yml"
     path = manager.export_scene(scene.id, output)
@@ -326,7 +336,7 @@ def cmd_scene_export(manager, args) -> int:
     return 0
 
 
-def cmd_scene_import(manager, args) -> int:
+def cmd_scene_import(manager: PodiumManager, args: argparse.Namespace) -> int:
     play_id = ""
     if args.play:
         play_id = _resolve_play_id(manager, args.play)
@@ -349,7 +359,8 @@ def _global_options() -> argparse.ArgumentParser:
     parent.add_argument("--json", action="store_true", help="Output as JSON")
     parent.add_argument("-v", "--verbose", action="store_true", help="Enable debug logging")
     parent.add_argument(
-        "--config-dir", metavar="PATH",
+        "--config-dir",
+        metavar="PATH",
         help="Custom config directory (env: PODIUM_CONFIG_DIR)",
     )
     parent.add_argument("--yes", action="store_true", help="Skip confirmation prompts")
@@ -410,17 +421,25 @@ def build_parser() -> argparse.ArgumentParser:
     p = scene_sub.add_parser("add-app", help="Add an application to a scene", parents=[global_opts])
     p.add_argument("scene", help="Scene name")
     p.add_argument("--name", required=True, help="Application name")
-    p.add_argument("--source", choices=["apt", "flatpak", "snap", "appimage"], help="Install source")
+    p.add_argument(
+        "--source", choices=["apt", "flatpak", "snap", "appimage"], help="Install source"
+    )
 
-    p = scene_sub.add_parser("remove-app", help="Remove an application from a scene", parents=[global_opts])
+    p = scene_sub.add_parser(
+        "remove-app", help="Remove an application from a scene", parents=[global_opts]
+    )
     p.add_argument("scene", help="Scene name")
     p.add_argument("--name", required=True, help="Application name")
 
-    p = scene_sub.add_parser("enable-app", help="Enable autolaunch for an app", parents=[global_opts])
+    p = scene_sub.add_parser(
+        "enable-app", help="Enable autolaunch for an app", parents=[global_opts]
+    )
     p.add_argument("scene", help="Scene name")
     p.add_argument("--name", required=True, help="Application name")
 
-    p = scene_sub.add_parser("disable-app", help="Disable autolaunch for an app", parents=[global_opts])
+    p = scene_sub.add_parser(
+        "disable-app", help="Disable autolaunch for an app", parents=[global_opts]
+    )
     p.add_argument("scene", help="Scene name")
     p.add_argument("--name", required=True, help="Application name")
 
@@ -428,11 +447,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("name", help="Scene name")
     p.add_argument("--output", metavar="FILE", help="Output file path (default: <name>.podium.yml)")
 
-    p = scene_sub.add_parser("import", help="Import a scene from a YAML file", parents=[global_opts])
+    p = scene_sub.add_parser(
+        "import", help="Import a scene from a YAML file", parents=[global_opts]
+    )
     p.add_argument("file", help="Path to .podium.yml file")
     p.add_argument("--play", metavar="NAME", help="Assign to a play")
     p.add_argument(
-        "--conflict", choices=["cancel", "overwrite", "rename"],
+        "--conflict",
+        choices=["cancel", "overwrite", "rename"],
         help="How to handle name collisions (default: cancel)",
     )
 
@@ -482,6 +504,7 @@ def main() -> int:
     config_dir = args.config_dir or os.environ.get("PODIUM_CONFIG_DIR")
 
     from core.podium_manager import PodiumManager
+
     manager = PodiumManager(config_dir=config_dir, debug=args.verbose)
 
     try:
@@ -490,6 +513,7 @@ def main() -> int:
         print(f"Error: {e}", file=sys.stderr)
         if args.verbose:
             import traceback
+
             traceback.print_exc()
         return 1
 
@@ -502,5 +526,6 @@ def main() -> int:
             print(f"Error: {e}", file=sys.stderr)
         if args.verbose:
             import traceback
+
             traceback.print_exc()
         return 1

@@ -1,22 +1,26 @@
 # src/dashboard/main.py
 import sys
+
 import gi
 
-gi.require_version('Gtk', '4.0')
-gi.require_version('Adw', '1')
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
 
-from gi.repository import Adw, Gio
-from core.dbus_service import DbusService
-from core.podium_manager import PodiumManager
+from gi.repository import Adw  # noqa: E402
+
+from core.dbus_service import DbusService  # noqa: E402
+from core.podium_manager import PodiumManager  # noqa: E402
+
 # This import is now safe, because podium.in has already loaded the resources
-from .window import PodiumWindow
+from .window import PodiumWindow  # noqa: E402
+
 
 class PodiumApplication(Adw.Application):
     """The main Podium application."""
 
     def __init__(self, version: str = "", **kwargs):
-        super().__init__(application_id='io.github.philippedev101.Podium', **kwargs)
-        self.connect('activate', self.on_activate)
+        super().__init__(application_id="io.github.philippedev101.Podium", **kwargs)
+        self.connect("activate", self.on_activate)
         self._version = version
         self._manager: PodiumManager | None = None
         self._dbus_service: DbusService | None = None

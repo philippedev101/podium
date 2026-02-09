@@ -2,7 +2,7 @@
 
 import subprocess
 import threading
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -74,14 +74,18 @@ class TestGetContainerStatus:
         assert info.image == "ubuntu:24.04"
 
     def test_not_found(self, engine):
-        with patch.object(engine, "_request", return_value=(404, {})):
-            with pytest.raises(ContainerNotFound):
-                engine.get_container_status("test")
+        with (
+            patch.object(engine, "_request", return_value=(404, {})),
+            pytest.raises(ContainerNotFound),
+        ):
+            engine.get_container_status("test")
 
     def test_other_error(self, engine):
-        with patch.object(engine, "_request", return_value=(500, "error")):
-            with pytest.raises(PodiumError):
-                engine.get_container_status("test")
+        with (
+            patch.object(engine, "_request", return_value=(500, "error")),
+            pytest.raises(PodiumError),
+        ):
+            engine.get_container_status("test")
 
 
 # --- Start container ---
@@ -97,19 +101,25 @@ class TestStartContainer:
             engine.start_container("test")
 
     def test_already_running(self, engine):
-        with patch.object(engine, "_request", return_value=(304, {})):
-            with pytest.raises(ContainerAlreadyRunning):
-                engine.start_container("test")
+        with (
+            patch.object(engine, "_request", return_value=(304, {})),
+            pytest.raises(ContainerAlreadyRunning),
+        ):
+            engine.start_container("test")
 
     def test_not_found(self, engine):
-        with patch.object(engine, "_request", return_value=(404, {})):
-            with pytest.raises(ContainerNotFound):
-                engine.start_container("test")
+        with (
+            patch.object(engine, "_request", return_value=(404, {})),
+            pytest.raises(ContainerNotFound),
+        ):
+            engine.start_container("test")
 
     def test_other_error(self, engine):
-        with patch.object(engine, "_request", return_value=(500, "bad")):
-            with pytest.raises(PodiumError):
-                engine.start_container("test")
+        with (
+            patch.object(engine, "_request", return_value=(500, "bad")),
+            pytest.raises(PodiumError),
+        ):
+            engine.start_container("test")
 
 
 # --- Stop container ---
@@ -125,19 +135,25 @@ class TestStopContainer:
             engine.stop_container("test")
 
     def test_already_stopped(self, engine):
-        with patch.object(engine, "_request", return_value=(304, {})):
-            with pytest.raises(ContainerAlreadyStopped):
-                engine.stop_container("test")
+        with (
+            patch.object(engine, "_request", return_value=(304, {})),
+            pytest.raises(ContainerAlreadyStopped),
+        ):
+            engine.stop_container("test")
 
     def test_not_found(self, engine):
-        with patch.object(engine, "_request", return_value=(404, {})):
-            with pytest.raises(ContainerNotFound):
-                engine.stop_container("test")
+        with (
+            patch.object(engine, "_request", return_value=(404, {})),
+            pytest.raises(ContainerNotFound),
+        ):
+            engine.stop_container("test")
 
     def test_other_error(self, engine):
-        with patch.object(engine, "_request", return_value=(500, "bad")):
-            with pytest.raises(PodiumError):
-                engine.stop_container("test")
+        with (
+            patch.object(engine, "_request", return_value=(500, "bad")),
+            pytest.raises(PodiumError),
+        ):
+            engine.stop_container("test")
 
 
 # --- Delete container ---
@@ -153,9 +169,11 @@ class TestDeleteContainer:
         assert "force=true" in call_args[0][1]
 
     def test_not_found(self, engine):
-        with patch.object(engine, "_request", return_value=(404, {})):
-            with pytest.raises(ContainerNotFound):
-                engine.delete_container("test")
+        with (
+            patch.object(engine, "_request", return_value=(404, {})),
+            pytest.raises(ContainerNotFound),
+        ):
+            engine.delete_container("test")
 
     def test_no_force(self, engine):
         with patch.object(engine, "_request", return_value=(200, {})) as mock:
@@ -188,14 +206,18 @@ class TestGetContainerStats:
         assert stats.net_input_bytes == 100
 
     def test_not_found(self, engine):
-        with patch.object(engine, "_request", return_value=(404, {})):
-            with pytest.raises(ContainerNotFound):
-                engine.get_container_stats("test")
+        with (
+            patch.object(engine, "_request", return_value=(404, {})),
+            pytest.raises(ContainerNotFound),
+        ):
+            engine.get_container_stats("test")
 
     def test_other_error(self, engine):
-        with patch.object(engine, "_request", return_value=(500, "bad")):
-            with pytest.raises(PodiumError):
-                engine.get_container_stats("test")
+        with (
+            patch.object(engine, "_request", return_value=(500, "bad")),
+            pytest.raises(PodiumError),
+        ):
+            engine.get_container_stats("test")
 
 
 # --- Exec in container ---
@@ -205,8 +227,8 @@ class TestExecInContainer:
     def test_success(self, engine):
         responses = [
             (201, {"Id": "exec123"}),  # create exec
-            (200, "output text"),       # start exec
-            (200, {"ExitCode": 0}),     # inspect exec
+            (200, "output text"),  # start exec
+            (200, {"ExitCode": 0}),  # inspect exec
         ]
         call_count = [0]
 
@@ -221,9 +243,11 @@ class TestExecInContainer:
         assert output == "output text"
 
     def test_container_not_found(self, engine):
-        with patch.object(engine, "_request", return_value=(404, {})):
-            with pytest.raises(ContainerNotFound):
-                engine.exec_in_container("test", ["ls"])
+        with (
+            patch.object(engine, "_request", return_value=(404, {})),
+            pytest.raises(ContainerNotFound),
+        ):
+            engine.exec_in_container("test", ["ls"])
 
 
 # --- List managed containers ---
@@ -267,10 +291,12 @@ class TestListManagedContainers:
 
 class TestPodmanSocketError:
     def test_request_socket_error(self, engine):
-        with patch("core.container_engine.UnixSocketHTTPConnection") as mock_conn:
+        with (
+            patch("core.container_engine.UnixSocketHTTPConnection") as mock_conn,
+            pytest.raises(PodmanServiceUnavailable),
+        ):
             mock_conn.return_value.request.side_effect = OSError("socket gone")
-            with pytest.raises(PodmanServiceUnavailable):
-                engine._request("GET", "/info")
+            engine._request("GET", "/info")
 
 
 # --- Distrobox version ---
@@ -286,12 +312,12 @@ class TestDistroboxVersion:
         assert version == "1.7.2.1"
 
     def test_version_failed(self, engine):
-        result = subprocess.CompletedProcess(
-            args=[], returncode=1, stdout="", stderr="not found"
-        )
-        with patch.object(engine, "_run_subprocess", return_value=result):
-            with pytest.raises(DistroboxNotFound):
-                engine.get_distrobox_version()
+        result = subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="not found")
+        with (
+            patch.object(engine, "_run_subprocess", return_value=result),
+            pytest.raises(DistroboxNotFound),
+        ):
+            engine.get_distrobox_version()
 
 
 # --- Distrobox availability check ---
@@ -310,9 +336,11 @@ class TestCheckDistroboxAvailable:
         result = subprocess.CompletedProcess(
             args=[], returncode=0, stdout="distrobox: 1.2.0\n", stderr=""
         )
-        with patch.object(engine, "_run_subprocess", return_value=result):
-            with pytest.raises(IncompatibleDistroboxVersion):
-                engine.check_distrobox_available(min_version="1.4.0")
+        with (
+            patch.object(engine, "_run_subprocess", return_value=result),
+            pytest.raises(IncompatibleDistroboxVersion),
+        ):
+            engine.check_distrobox_available(min_version="1.4.0")
 
     def test_exact_match(self, engine):
         result = subprocess.CompletedProcess(
@@ -339,9 +367,11 @@ class TestCreateContainersFromConfig:
         result = subprocess.CompletedProcess(
             args=[], returncode=1, stdout="", stderr="assemble failed"
         )
-        with patch.object(engine, "_run_subprocess", return_value=result):
-            with pytest.raises(ContainerCreationFailed):
-                engine.create_containers_from_config("/bad.ini")
+        with (
+            patch.object(engine, "_run_subprocess", return_value=result),
+            pytest.raises(ContainerCreationFailed),
+        ):
+            engine.create_containers_from_config("/bad.ini")
 
 
 # --- Export / unexport ---
@@ -362,9 +392,11 @@ class TestExportApplication:
         result = subprocess.CompletedProcess(
             args=[], returncode=1, stdout="", stderr="export failed"
         )
-        with patch.object(engine, "_run_subprocess", return_value=result):
-            with pytest.raises(PodiumError):
-                engine.export_application("my-container", "vim")
+        with (
+            patch.object(engine, "_run_subprocess", return_value=result),
+            pytest.raises(PodiumError),
+        ):
+            engine.export_application("my-container", "vim")
 
     def test_unexport_success(self, engine):
         result = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
@@ -379,17 +411,21 @@ class TestExportApplication:
 
 class TestRunSubprocess:
     def test_file_not_found_raises_distrobox_not_found(self, engine):
-        with patch("core.container_engine.subprocess.run", side_effect=FileNotFoundError):
-            with pytest.raises(DistroboxNotFound):
-                engine._run_subprocess(["nonexistent-cmd"])
+        with (
+            patch("core.container_engine.subprocess.run", side_effect=FileNotFoundError),
+            pytest.raises(DistroboxNotFound),
+        ):
+            engine._run_subprocess(["nonexistent-cmd"])
 
     def test_timeout_raises_podium_error(self, engine):
-        with patch(
-            "core.container_engine.subprocess.run",
-            side_effect=subprocess.TimeoutExpired(cmd="test", timeout=1),
+        with (
+            patch(
+                "core.container_engine.subprocess.run",
+                side_effect=subprocess.TimeoutExpired(cmd="test", timeout=1),
+            ),
+            pytest.raises(PodiumError, match="timed out"),
         ):
-            with pytest.raises(PodiumError, match="timed out"):
-                engine._run_subprocess(["slow-cmd"], timeout=1)
+            engine._run_subprocess(["slow-cmd"], timeout=1)
 
 
 # --- run_in_thread ---

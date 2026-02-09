@@ -102,8 +102,14 @@ class DbusService:
     # --- Method dispatch ---
 
     def _on_method_call(
-        self, connection, sender, object_path, interface_name,
-        method_name, parameters, invocation,
+        self,
+        connection,
+        sender,
+        object_path,
+        interface_name,
+        method_name,
+        parameters,
+        invocation,
     ):
         try:
             if method_name == "GetPlays":
@@ -142,7 +148,12 @@ class DbusService:
             )
 
     def _on_get_property(
-        self, connection, sender, object_path, interface_name, property_name,
+        self,
+        connection,
+        sender,
+        object_path,
+        interface_name,
+        property_name,
     ):
         if property_name == "ActiveSceneID":
             return GLib.Variant("s", self._active_scene_id)
@@ -158,9 +169,7 @@ class DbusService:
 
     def _handle_get_scenes_for_play(self, play_id: str) -> GLib.Variant:
         scenes = self._manager.scenes.list_scenes(play_id=play_id)
-        return GLib.Variant(
-            "(aa{sv})", ([self._scene_to_variant(s) for s in scenes],)
-        )
+        return GLib.Variant("(aa{sv})", ([self._scene_to_variant(s) for s in scenes],))
 
     def _handle_get_active_scene(self) -> GLib.Variant:
         return GLib.Variant("((ss))", ((self._active_scene_id, self._active_scene_name),))
@@ -261,9 +270,9 @@ class DbusService:
                 "ActiveSceneChanged",
                 GLib.Variant("(ss)", (scene.id, scene.name)),
             )
-        elif (
-            scene.id == self._active_scene_id
-            and scene.state in (SceneState.STOPPED, SceneState.ERROR)
+        elif scene.id == self._active_scene_id and scene.state in (
+            SceneState.STOPPED,
+            SceneState.ERROR,
         ):
             self._active_scene_id = ""
             self._active_scene_name = ""

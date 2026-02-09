@@ -2,11 +2,9 @@
 
 import uuid
 
-import pytest
-
 from core.models import (
-    AppSource,
     Application,
+    AppSource,
     ContainerInfo,
     ContainerStats,
     Play,
@@ -15,7 +13,6 @@ from core.models import (
     WorkspaceConfig,
     WorkspaceMode,
 )
-
 
 # --- Enum tests ---
 
@@ -99,16 +96,12 @@ class TestWorkspaceConfig:
         assert "pinned_monitor" not in d
 
     def test_to_dict_with_pinned(self):
-        wc = WorkspaceConfig(
-            mode=WorkspaceMode.STATIC, pinned_workspace=2, pinned_monitor=1
-        )
+        wc = WorkspaceConfig(mode=WorkspaceMode.STATIC, pinned_workspace=2, pinned_monitor=1)
         d = wc.to_dict()
         assert d == {"mode": "static", "pinned_workspace": 2, "pinned_monitor": 1}
 
     def test_from_dict_roundtrip(self):
-        wc = WorkspaceConfig(
-            mode=WorkspaceMode.STATIC, pinned_workspace=3, pinned_monitor=0
-        )
+        wc = WorkspaceConfig(mode=WorkspaceMode.STATIC, pinned_workspace=3, pinned_monitor=0)
         d = wc.to_dict()
         restored = WorkspaceConfig.from_dict(d)
         assert restored.mode == wc.mode

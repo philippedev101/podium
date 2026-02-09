@@ -4,18 +4,19 @@ from gi.repository import Adw, Gtk
 
 from core.podium_manager import EventType, PodiumManager
 
-# Import widget modules before the template class so their GTypes are registered
-from .sidebar import PodiumSidebar  # noqa: F401
-from .scene_detail import PodiumSceneDetail  # noqa: F401
 from .event_bridge import EventBridge
 from .scene_config_dialog import PodiumSceneConfigDialog
+from .scene_detail import PodiumSceneDetail  # noqa: F401
+
+# Import widget modules before the template class so their GTypes are registered
+from .sidebar import PodiumSidebar  # noqa: F401
 
 
-@Gtk.Template(resource_path='/io/github/philippedev101/Podium/window.ui')
+@Gtk.Template(resource_path="/io/github/philippedev101/Podium/window.ui")
 class PodiumWindow(Adw.ApplicationWindow):
     """Main Podium window with NavigationSplitView."""
 
-    __gtype_name__ = 'PodiumWindow'
+    __gtype_name__ = "PodiumWindow"
 
     split_view = Gtk.Template.Child()
     sidebar = Gtk.Template.Child()
@@ -43,16 +44,16 @@ class PodiumWindow(Adw.ApplicationWindow):
         self._bridge.start()
 
         # Sidebar signals
-        self.sidebar.connect('scene-selected', self._on_scene_selected)
+        self.sidebar.connect("scene-selected", self._on_scene_selected)
 
         # Header bar buttons
-        self.new_play_button.connect('clicked', self._on_new_play_clicked)
-        self.new_scene_button.connect('clicked', self._on_new_scene_clicked)
-        self.welcome_create_button.connect('clicked', self._on_new_scene_clicked)
+        self.new_play_button.connect("clicked", self._on_new_play_clicked)
+        self.new_scene_button.connect("clicked", self._on_new_scene_clicked)
+        self.welcome_create_button.connect("clicked", self._on_new_scene_clicked)
 
         # Scene detail signals
-        self.scene_detail.connect('edit-scene', self._on_edit_scene)
-        self.scene_detail.connect('delete-scene', self._on_delete_scene)
+        self.scene_detail.connect("edit-scene", self._on_edit_scene)
+        self.scene_detail.connect("delete-scene", self._on_delete_scene)
 
         # Initial sidebar population
         self._refresh_sidebar()
@@ -72,13 +73,13 @@ class PodiumWindow(Adw.ApplicationWindow):
         self._refresh_sidebar()
 
     def _on_scene_state_changed(self, **kwargs) -> None:
-        scene = kwargs.get('scene')
+        scene = kwargs.get("scene")
         if scene:
             self.sidebar.update_scene_state(scene.id, scene.state)
             self.scene_detail.update_state(scene.id, scene.state)
 
     def _on_error_occurred(self, **kwargs) -> None:
-        error = kwargs.get('error')
+        error = kwargs.get("error")
         if error:
             toast = Adw.Toast(title=str(error))
             toast.set_timeout(5)
@@ -88,16 +89,16 @@ class PodiumWindow(Adw.ApplicationWindow):
 
     def _on_scene_selected(self, sidebar, scene_id: str) -> None:
         if not scene_id:
-            self.content_stack.set_visible_child_name('welcome')
+            self.content_stack.set_visible_child_name("welcome")
             return
 
         try:
             scene = self._manager.scenes.get_scene(scene_id)
             self.scene_detail.display_scene(scene)
-            self.content_stack.set_visible_child_name('detail')
+            self.content_stack.set_visible_child_name("detail")
             self.split_view.set_show_content(True)
         except Exception:
-            self.content_stack.set_visible_child_name('welcome')
+            self.content_stack.set_visible_child_name("welcome")
 
     # --- New Play dialog ---
 
@@ -115,9 +116,9 @@ class PodiumWindow(Adw.ApplicationWindow):
         dialog.set_extra_child(entry)
 
         # Allow Enter to submit
-        entry.connect('activate', lambda e: dialog.response("create"))
+        entry.connect("activate", lambda e: dialog.response("create"))
 
-        dialog.connect('response', self._on_new_play_response, entry)
+        dialog.connect("response", self._on_new_play_response, entry)
         dialog.present(self)
 
     def _on_new_play_response(self, dialog, response, entry) -> None:
@@ -148,7 +149,7 @@ class PodiumWindow(Adw.ApplicationWindow):
             scene=scene,
             transient_for=self,
         )
-        dialog.connect('scene-saved', self._on_scene_saved)
+        dialog.connect("scene-saved", self._on_scene_saved)
         dialog.present()
 
     def _on_scene_saved(self, dialog, scene_id: str) -> None:
@@ -156,7 +157,7 @@ class PodiumWindow(Adw.ApplicationWindow):
         try:
             scene = self._manager.scenes.get_scene(scene_id)
             self.scene_detail.display_scene(scene)
-            self.content_stack.set_visible_child_name('detail')
+            self.content_stack.set_visible_child_name("detail")
         except Exception:
             pass
 
@@ -175,14 +176,14 @@ class PodiumWindow(Adw.ApplicationWindow):
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("delete", "Delete")
         dialog.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
-        dialog.connect('response', self._on_delete_scene_response, scene_id)
+        dialog.connect("response", self._on_delete_scene_response, scene_id)
         dialog.present(self)
 
     def _on_delete_scene_response(self, dialog, response, scene_id) -> None:
         if response == "delete":
             try:
                 self._manager.delete_scene(scene_id)
-                self.content_stack.set_visible_child_name('welcome')
+                self.content_stack.set_visible_child_name("welcome")
             except Exception as e:
                 toast = Adw.Toast(title=str(e))
                 self.toast_overlay.add_toast(toast)

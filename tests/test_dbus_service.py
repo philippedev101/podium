@@ -1,7 +1,7 @@
 """Tests for core.dbus_service — method dispatch, signals, properties."""
 
 import sys
-from unittest.mock import MagicMock, patch, call
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -9,6 +9,7 @@ import pytest
 gi_mock = MagicMock()
 gio_mock = MagicMock()
 glib_mock = MagicMock()
+
 
 # GLib.Variant should pass through for assertions
 class FakeVariant:
@@ -18,6 +19,7 @@ class FakeVariant:
 
     def __repr__(self):
         return f"Variant({self.type_str!r}, {self.value!r})"
+
 
 glib_mock.Variant = FakeVariant
 glib_mock.SOURCE_REMOVE = False
@@ -29,8 +31,8 @@ gio_mock.DBusNodeInfo.new_for_xml.return_value = MagicMock()
 sys.modules.setdefault("gi", gi_mock)
 sys.modules.setdefault("gi.repository", MagicMock(Gio=gio_mock, GLib=glib_mock))
 
-from core.models import Play, Scene, SceneState
-from core.podium_manager import EventType
+from core.models import Play, Scene, SceneState  # noqa: E402
+from core.podium_manager import EventType  # noqa: E402
 
 
 @pytest.fixture
@@ -50,13 +52,18 @@ def mock_manager():
 
 @pytest.fixture
 def service(mock_manager):
-    with patch.dict(sys.modules, {
-        "gi": gi_mock,
-        "gi.repository": MagicMock(Gio=gio_mock, GLib=glib_mock),
-    }):
+    with patch.dict(
+        sys.modules,
+        {
+            "gi": gi_mock,
+            "gi.repository": MagicMock(Gio=gio_mock, GLib=glib_mock),
+        },
+    ):
         # Re-import to get fresh module with mocked gi
         import importlib
+
         import core.dbus_service as dbus_mod
+
         importlib.reload(dbus_mod)
 
         svc = dbus_mod.DbusService(mock_manager, version="0.1.0")
@@ -83,52 +90,40 @@ def parameters():
 
 class TestMethodDispatch:
     def test_get_plays(self, service, invocation, parameters):
-        service._on_method_call(
-            None, None, None, None, "GetPlays", parameters, invocation
-        )
+        service._on_method_call(None, None, None, None, "GetPlays", parameters, invocation)
         invocation.return_value.assert_called_once()
         result = invocation.return_value.call_args[0][0]
         assert result.type_str == "(aa{sv})"
 
     def test_get_scenes_for_play(self, service, invocation, parameters):
         parameters.unpack.return_value = ("p1",)
-        service._on_method_call(
-            None, None, None, None, "GetScenesForPlay", parameters, invocation
-        )
+        service._on_method_call(None, None, None, None, "GetScenesForPlay", parameters, invocation)
         invocation.return_value.assert_called_once()
         result = invocation.return_value.call_args[0][0]
         assert result.type_str == "(aa{sv})"
 
     def test_get_active_scene(self, service, invocation, parameters):
-        service._on_method_call(
-            None, None, None, None, "GetActiveScene", parameters, invocation
-        )
+        service._on_method_call(None, None, None, None, "GetActiveScene", parameters, invocation)
         invocation.return_value.assert_called_once()
         result = invocation.return_value.call_args[0][0]
         assert result.type_str == "((ss))"
 
     def test_get_scene_status(self, service, invocation, parameters):
         parameters.unpack.return_value = ("s1",)
-        service._on_method_call(
-            None, None, None, None, "GetSceneStatus", parameters, invocation
-        )
+        service._on_method_call(None, None, None, None, "GetSceneStatus", parameters, invocation)
         invocation.return_value.assert_called_once()
         result = invocation.return_value.call_args[0][0]
         assert result.type_str == "(a{sv})"
 
     def test_unknown_method(self, service, invocation, parameters):
-        service._on_method_call(
-            None, None, None, None, "FakeMethod", parameters, invocation
-        )
+        service._on_method_call(None, None, None, None, "FakeMethod", parameters, invocation)
         invocation.return_dbus_error.assert_called_once()
         error_name = invocation.return_dbus_error.call_args[0][0]
         assert "UnknownMethod" in error_name
 
     def test_exception_returns_dbus_error(self, service, invocation, parameters):
         service._manager.plays.list_plays.side_effect = RuntimeError("db crash")
-        service._on_method_call(
-            None, None, None, None, "GetPlays", parameters, invocation
-        )
+        service._on_method_call(None, None, None, None, "GetPlays", parameters, invocation)
         invocation.return_dbus_error.assert_called_once()
 
 
@@ -138,9 +133,7 @@ class TestMethodDispatch:
 class TestLaunchStopMethods:
     def test_launch_scene_stopped(self, service, invocation, parameters):
         parameters.unpack.return_value = ("s1",)
-        service._on_method_call(
-            None, None, None, None, "LaunchScene", parameters, invocation
-        )
+        service._on_method_call(None, None, None, None, "LaunchScene", parameters, invocation)
         invocation.return_value.assert_called_once()
         result = invocation.return_value.call_args[0][0]
         assert result.type_str == "(b)"
@@ -150,9 +143,7 @@ class TestLaunchStopMethods:
         running_scene = Scene(id="s1", name="my-scene", state=SceneState.RUNNING)
         mock_manager.scenes.get_scene.return_value = running_scene
         parameters.unpack.return_value = ("s1",)
-        service._on_method_call(
-            None, None, None, None, "LaunchScene", parameters, invocation
-        )
+        service._on_method_call(None, None, None, None, "LaunchScene", parameters, invocation)
         result = invocation.return_value.call_args[0][0]
         assert result.value == (False,)
 
@@ -160,17 +151,13 @@ class TestLaunchStopMethods:
         running_scene = Scene(id="s1", name="my-scene", state=SceneState.RUNNING)
         mock_manager.scenes.get_scene.return_value = running_scene
         parameters.unpack.return_value = ("s1",)
-        service._on_method_call(
-            None, None, None, None, "StopScene", parameters, invocation
-        )
+        service._on_method_call(None, None, None, None, "StopScene", parameters, invocation)
         result = invocation.return_value.call_args[0][0]
         assert result.value == (True,)
 
     def test_stop_scene_not_running(self, service, invocation, parameters):
         parameters.unpack.return_value = ("s1",)
-        service._on_method_call(
-            None, None, None, None, "StopScene", parameters, invocation
-        )
+        service._on_method_call(None, None, None, None, "StopScene", parameters, invocation)
         result = invocation.return_value.call_args[0][0]
         assert result.value == (False,)
 
@@ -183,17 +170,13 @@ class TestSwitchToScene:
         running = Scene(id="s1", name="scene", state=SceneState.RUNNING)
         mock_manager.scenes.get_scene.return_value = running
         parameters.unpack.return_value = ("s1",)
-        service._on_method_call(
-            None, None, None, None, "SwitchToScene", parameters, invocation
-        )
+        service._on_method_call(None, None, None, None, "SwitchToScene", parameters, invocation)
         result = invocation.return_value.call_args[0][0]
         assert result.value == (True,)
 
     def test_stopped_scene(self, service, invocation, parameters):
         parameters.unpack.return_value = ("s1",)
-        service._on_method_call(
-            None, None, None, None, "SwitchToScene", parameters, invocation
-        )
+        service._on_method_call(None, None, None, None, "SwitchToScene", parameters, invocation)
         result = invocation.return_value.call_args[0][0]
         assert result.value == (False,)
 

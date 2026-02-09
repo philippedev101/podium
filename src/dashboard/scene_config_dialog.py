@@ -1,13 +1,17 @@
 """Configuration dialog for creating and editing scenes."""
 
+from __future__ import annotations
+
+from typing import ClassVar
+
 import gi
-gi.require_version('Gtk', '4.0')
-gi.require_version('Adw', '1')
 
-from gi.repository import Adw, GObject, Gtk
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
 
-from core.models import Application, AppSource, Scene, WorkspaceConfig, WorkspaceMode
+from gi.repository import Adw, GObject, Gtk  # noqa: E402
 
+from core.models import Application, Scene, WorkspaceConfig, WorkspaceMode  # noqa: E402
 
 _WORKSPACE_MODES = [
     (WorkspaceMode.DYNAMIC_NEW, "Dynamic (New)"),
@@ -16,14 +20,14 @@ _WORKSPACE_MODES = [
 ]
 
 
-@Gtk.Template(resource_path='/io/github/philippedev101/Podium/scene_config_dialog.ui')
+@Gtk.Template(resource_path="/io/github/philippedev101/Podium/scene_config_dialog.ui")
 class PodiumSceneConfigDialog(Adw.Window):
     """Dialog for creating or editing a scene."""
 
-    __gtype_name__ = 'PodiumSceneConfigDialog'
+    __gtype_name__ = "PodiumSceneConfigDialog"
 
-    __gsignals__ = {
-        'scene-saved': (GObject.SignalFlags.RUN_FIRST, None, (str,)),
+    __gsignals__: ClassVar[dict] = {
+        "scene-saved": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
     }
 
     name_entry = Gtk.Template.Child()
@@ -52,10 +56,10 @@ class PodiumSceneConfigDialog(Adw.Window):
 
         self.set_title("Edit Scene" if self._editing else "New Scene")
 
-        self.cancel_button.connect('clicked', lambda _: self.close())
-        self.save_button.connect('clicked', self._on_save_clicked)
-        self.add_app_button.connect('clicked', self._on_add_app_clicked)
-        self.add_env_button.connect('clicked', self._on_add_env_clicked)
+        self.cancel_button.connect("clicked", lambda _: self.close())
+        self.save_button.connect("clicked", self._on_save_clicked)
+        self.add_app_button.connect("clicked", self._on_add_app_clicked)
+        self.add_env_button.connect("clicked", self._on_add_env_clicked)
 
         self._setup_play_combo()
         self._setup_workspace_mode_combo()
@@ -83,12 +87,14 @@ class PodiumSceneConfigDialog(Adw.Window):
         for _, label in _WORKSPACE_MODES:
             model.append(label)
         self.workspace_mode_combo.set_model(model)
-        self.workspace_mode_combo.connect('notify::selected', self._on_workspace_mode_changed)
+        self.workspace_mode_combo.connect("notify::selected", self._on_workspace_mode_changed)
 
     def _on_workspace_mode_changed(self, combo, pspec) -> None:
         """Show/hide pinned workspace spin based on selected mode."""
         idx = combo.get_selected()
-        mode = _WORKSPACE_MODES[idx][0] if idx < len(_WORKSPACE_MODES) else WorkspaceMode.DYNAMIC_NEW
+        mode = (
+            _WORKSPACE_MODES[idx][0] if idx < len(_WORKSPACE_MODES) else WorkspaceMode.DYNAMIC_NEW
+        )
         self.pinned_workspace_spin.set_visible(mode == WorkspaceMode.STATIC)
 
     def _populate_from_scene(self, scene: Scene) -> None:
@@ -156,7 +162,7 @@ class PodiumSceneConfigDialog(Adw.Window):
 
         row_data = {"row": row, "entry": entry, "switch": switch}
         self._app_rows.append(row_data)
-        remove_btn.connect('clicked', self._on_remove_app_row, row_data)
+        remove_btn.connect("clicked", self._on_remove_app_row, row_data)
         self.apps_listbox.append(row)
 
     def _on_remove_app_row(self, button, row_data) -> None:
@@ -199,7 +205,7 @@ class PodiumSceneConfigDialog(Adw.Window):
 
         row_data = {"row": row, "key_entry": key_entry, "val_entry": val_entry}
         self._env_rows.append(row_data)
-        remove_btn.connect('clicked', self._on_remove_env_row, row_data)
+        remove_btn.connect("clicked", self._on_remove_env_row, row_data)
         self.env_listbox.append(row)
 
     def _on_remove_env_row(self, button, row_data) -> None:
@@ -232,7 +238,11 @@ class PodiumSceneConfigDialog(Adw.Window):
 
         # Workspace
         ws_idx = self.workspace_mode_combo.get_selected()
-        ws_mode = _WORKSPACE_MODES[ws_idx][0] if ws_idx < len(_WORKSPACE_MODES) else WorkspaceMode.DYNAMIC_NEW
+        ws_mode = (
+            _WORKSPACE_MODES[ws_idx][0]
+            if ws_idx < len(_WORKSPACE_MODES)
+            else WorkspaceMode.DYNAMIC_NEW
+        )
         pinned = None
         if ws_mode == WorkspaceMode.STATIC:
             pinned = int(self.pinned_workspace_spin.get_value())
@@ -264,7 +274,7 @@ class PodiumSceneConfigDialog(Adw.Window):
         data = self._collect_form_data()
 
         if not data["name"]:
-            toast = Adw.Toast(title="Scene name cannot be empty")
+            _toast = Adw.Toast(title="Scene name cannot be empty")
             # We can't easily add toast overlay inside the dialog, so just return
             return
 
@@ -282,7 +292,7 @@ class PodiumSceneConfigDialog(Adw.Window):
                 scene.init_hooks = data["init_hooks"]
                 scene.has_pending_changes = True
                 self._manager.update_scene(scene)
-                self.emit('scene-saved', scene.id)
+                self.emit("scene-saved", scene.id)
             else:
                 scene = self._manager.create_scene(data["name"], data["play_id"], data["image"])
                 scene.icon = data["icon"]
@@ -292,7 +302,7 @@ class PodiumSceneConfigDialog(Adw.Window):
                 scene.volumes = data["volumes"]
                 scene.init_hooks = data["init_hooks"]
                 self._manager.update_scene(scene)
-                self.emit('scene-saved', scene.id)
+                self.emit("scene-saved", scene.id)
 
             self.close()
         except Exception as e:

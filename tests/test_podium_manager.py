@@ -19,8 +19,10 @@ from core.podium_manager import EventType, PodiumManager
 @pytest.fixture
 def manager(tmp_config_dir):
     """PodiumManager with mocked container engine."""
-    with patch.object(ContainerEngine, "_request"), \
-         patch.object(ContainerEngine, "_run_subprocess"):
+    with (
+        patch.object(ContainerEngine, "_request"),
+        patch.object(ContainerEngine, "_run_subprocess"),
+    ):
         mgr = PodiumManager(config_dir=tmp_config_dir)
     return mgr
 
@@ -78,14 +80,19 @@ class TestEventBus:
 
     def test_unsubscribe(self, manager):
         received = []
-        cb = lambda e, **kw: received.append(e)
+
+        def cb(e, **kw):
+            received.append(e)
+
         manager.subscribe(EventType.PLAY_CREATED, cb)
         manager.unsubscribe(EventType.PLAY_CREATED, cb)
         manager.emit(EventType.PLAY_CREATED)
         assert len(received) == 0
 
     def test_unsubscribe_nonexistent_noop(self, manager):
-        cb = lambda e, **kw: None
+        def cb(e, **kw):
+            return None
+
         manager.unsubscribe(EventType.PLAY_CREATED, cb)  # no error
 
     def test_error_in_handler_doesnt_crash(self, manager):
@@ -129,8 +136,8 @@ class TestStartup:
             mock_manager.startup()
 
     def test_distrobox_too_old(self, mock_manager):
-        mock_manager.engine.check_distrobox_available.side_effect = (
-            IncompatibleDistroboxVersion("too old")
+        mock_manager.engine.check_distrobox_available.side_effect = IncompatibleDistroboxVersion(
+            "too old"
         )
         with pytest.raises(IncompatibleDistroboxVersion):
             mock_manager.startup()
@@ -207,9 +214,7 @@ class TestLaunchScene:
         scene = mock_manager.create_scene("launch-err-evt")
         mock_manager.engine.start_container.side_effect = PodiumError("nope")
         error_events = []
-        mock_manager.subscribe(
-            EventType.ERROR_OCCURRED, lambda e, **kw: error_events.append(kw)
-        )
+        mock_manager.subscribe(EventType.ERROR_OCCURRED, lambda e, **kw: error_events.append(kw))
         with pytest.raises(PodiumError):
             mock_manager.launch_scene(scene.id)
         assert len(error_events) == 1

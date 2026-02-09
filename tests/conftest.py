@@ -1,11 +1,8 @@
 """Shared fixtures for Podium test suite."""
 
-import os
-import tempfile
-
 import pytest
 
-from core.models import AppSource, Application, Play, Scene, WorkspaceConfig
+from core.models import Application, AppSource, Play, Scene
 
 
 @pytest.fixture

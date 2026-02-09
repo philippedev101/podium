@@ -3,11 +3,11 @@
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Optional
 
 
 class SceneState(Enum):
     """Lifecycle state of a Scene's container."""
+
     STOPPED = "stopped"
     STARTING = "starting"
     RUNNING = "running"
@@ -18,6 +18,7 @@ class SceneState(Enum):
 
 class AppSource(Enum):
     """Installation source for an application."""
+
     APT = "apt"
     FLATPAK = "flatpak"
     SNAP = "snap"
@@ -26,6 +27,7 @@ class AppSource(Enum):
 
 class WorkspaceMode(Enum):
     """GNOME workspace behavior for a Scene."""
+
     STATIC = "static"
     DYNAMIC_NEW = "dynamic-new"
     DYNAMIC_REUSE = "dynamic-reuse"
@@ -34,6 +36,7 @@ class WorkspaceMode(Enum):
 @dataclass
 class Application:
     """An application managed within a Scene."""
+
     id: str
     source: AppSource = AppSource.APT
     autolaunch: bool = True
@@ -57,12 +60,13 @@ class Application:
 @dataclass
 class WorkspaceConfig:
     """GNOME workspace integration settings for a Scene."""
-    mode: WorkspaceMode = WorkspaceMode.DYNAMIC_NEW
-    pinned_workspace: Optional[int] = None
-    pinned_monitor: Optional[int] = None
 
-    def to_dict(self) -> dict:
-        d = {"mode": self.mode.value}
+    mode: WorkspaceMode = WorkspaceMode.DYNAMIC_NEW
+    pinned_workspace: int | None = None
+    pinned_monitor: int | None = None
+
+    def to_dict(self) -> dict[str, str | int]:
+        d: dict[str, str | int] = {"mode": self.mode.value}
         if self.pinned_workspace is not None:
             d["pinned_workspace"] = self.pinned_workspace
         if self.pinned_monitor is not None:
@@ -81,6 +85,7 @@ class WorkspaceConfig:
 @dataclass
 class Play:
     """A top-level organizational unit containing Scenes."""
+
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
     name: str = ""
     order: int = 0
@@ -104,25 +109,26 @@ class Play:
 @dataclass
 class Scene:
     """A launchable container environment with applications and metadata."""
+
     format_version: str = "1.0"
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
     name: str = ""
     play_id: str = ""
     icon: str = "application-x-executable"
-    applications: list = field(default_factory=list)
-    environment_variables: dict = field(default_factory=dict)
+    applications: list[Application] = field(default_factory=list)
+    environment_variables: dict[str, str] = field(default_factory=dict)
     workspace: WorkspaceConfig = field(default_factory=WorkspaceConfig)
 
     # Runtime-only fields (not persisted to metadata)
     state: SceneState = field(default=SceneState.STOPPED, repr=False)
-    error_message: Optional[str] = field(default=None, repr=False)
+    error_message: str | None = field(default=None, repr=False)
     has_pending_changes: bool = field(default=False, repr=False)
 
     # INI-sourced fields (container definition)
     image: str = "ubuntu:24.04"
-    additional_packages: list = field(default_factory=list)
-    init_hooks: list = field(default_factory=list)
-    volumes: list = field(default_factory=list)
+    additional_packages: list[str] = field(default_factory=list)
+    init_hooks: list[str] = field(default_factory=list)
+    volumes: list[str] = field(default_factory=list)
 
     def to_metadata_dict(self) -> dict:
         """Serialize to metadata.json format (Podium-specific data)."""
@@ -157,9 +163,7 @@ class Scene:
             name=data["name"],
             play_id=data.get("play_id", ""),
             icon=data.get("icon", "application-x-executable"),
-            applications=[
-                Application.from_dict(a) for a in data.get("applications", [])
-            ],
+            applications=[Application.from_dict(a) for a in data.get("applications", [])],
             environment_variables=dict(data.get("environment_variables", {})),
             workspace=WorkspaceConfig.from_dict(data.get("workspace", {})),
         )
@@ -168,6 +172,7 @@ class Scene:
 @dataclass
 class ContainerInfo:
     """Summary information about a Podman container."""
+
     id: str
     name: str
     status: str
@@ -177,6 +182,7 @@ class ContainerInfo:
 @dataclass
 class ContainerStats:
     """Resource usage statistics for a running container."""
+
     cpu_percent: float
     mem_usage_bytes: int
     mem_limit_bytes: int

@@ -1,8 +1,6 @@
 """Tests for cli.main — argument parsing, output format, error handling."""
 
 import json
-import sys
-from io import StringIO
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -29,8 +27,7 @@ from cli.main import (
     cmd_scene_status,
     cmd_scene_stop,
 )
-from core.exceptions import PodiumError, SceneNotFound
-from core.models import AppSource, Application, Play, Scene, SceneState
+from core.models import Application, AppSource, Play, Scene, SceneState
 
 
 @pytest.fixture
@@ -41,11 +38,16 @@ def mock_mgr():
         Play(id="p2", name="staging", order=1),
     ]
     mgr.scenes.list_scenes.return_value = [
-        Scene(id="s1", name="my-scene", play_id="p1", state=SceneState.STOPPED, image="ubuntu:24.04"),
+        Scene(
+            id="s1", name="my-scene", play_id="p1", state=SceneState.STOPPED, image="ubuntu:24.04"
+        ),
     ]
     mgr.scenes.get_scene_by_name.return_value = Scene(
-        id="s1", name="my-scene", play_id="p1",
-        state=SceneState.STOPPED, image="ubuntu:24.04",
+        id="s1",
+        name="my-scene",
+        play_id="p1",
+        state=SceneState.STOPPED,
+        image="ubuntu:24.04",
         applications=[Application(id="vim", source=AppSource.APT, autolaunch=True)],
     )
     mgr.plays.get_play.return_value = Play(id="p1", name="dev", order=0)
@@ -133,7 +135,7 @@ class TestPlayCreate:
 
     def test_json(self, mock_mgr, capsys):
         args = make_args(name="new-play", json=True)
-        result = cmd_play_create(mock_mgr, args)
+        _result = cmd_play_create(mock_mgr, args)
         data = json.loads(capsys.readouterr().out)
         assert data["name"] == "new-play"
 
@@ -174,7 +176,7 @@ class TestSceneList:
 
     def test_json_output(self, mock_mgr, capsys):
         args = make_args(play=None, json=True)
-        result = cmd_scene_list(mock_mgr, args)
+        _result = cmd_scene_list(mock_mgr, args)
         data = json.loads(capsys.readouterr().out)
         assert isinstance(data, list)
         assert data[0]["name"] == "my-scene"
@@ -188,7 +190,7 @@ class TestSceneList:
     def test_empty_list(self, mock_mgr, capsys):
         mock_mgr.scenes.list_scenes.return_value = []
         args = make_args(play=None)
-        result = cmd_scene_list(mock_mgr, args)
+        _result = cmd_scene_list(mock_mgr, args)
         assert "No scenes" in capsys.readouterr().out
 
 
@@ -255,7 +257,7 @@ class TestSceneStatus:
 
     def test_json_output(self, mock_mgr, capsys):
         args = make_args(name="my-scene", json=True)
-        result = cmd_scene_status(mock_mgr, args)
+        _result = cmd_scene_status(mock_mgr, args)
         data = json.loads(capsys.readouterr().out)
         assert data["name"] == "my-scene"
         assert "applications" in data
@@ -398,9 +400,9 @@ class TestParserExportImport:
 
     def test_parse_scene_import_with_options(self):
         parser = build_parser()
-        args = parser.parse_args([
-            "scene", "import", "scene.yml", "--play", "dev", "--conflict", "rename"
-        ])
+        args = parser.parse_args(
+            ["scene", "import", "scene.yml", "--play", "dev", "--conflict", "rename"]
+        )
         assert args.play == "dev"
         assert args.conflict == "rename"
 

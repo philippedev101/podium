@@ -81,7 +81,12 @@ class TestPrerequisiteErrors:
 class TestContainerErrors:
     @pytest.mark.parametrize(
         "exc_cls",
-        [ContainerNotFound, ContainerAlreadyRunning, ContainerAlreadyStopped, ContainerCreationFailed],
+        [
+            ContainerNotFound,
+            ContainerAlreadyRunning,
+            ContainerAlreadyStopped,
+            ContainerCreationFailed,
+        ],
     )
     def test_group(self, exc_cls):
         assert issubclass(exc_cls, PodiumError)

@@ -1,14 +1,12 @@
 """Tests for core.state_manager — file I/O, atomic writes, INI/JSON, reconciliation."""
 
-import json
 import os
 
 import pytest
 
 from core.exceptions import ConfigurationFileError, PlayNotFound, SceneNotFound
-from core.models import AppSource, Application, Play, Scene, WorkspaceConfig
+from core.models import Application, AppSource, Play, Scene
 from core.state_manager import StateManager, _safe_filename
-
 
 # --- _safe_filename ---
 
@@ -39,7 +37,7 @@ class TestSafeFilename:
 class TestStateManagerInit:
     def test_creates_subdirectories(self, tmp_path):
         config_dir = str(tmp_path / "config")
-        sm = StateManager(config_dir=config_dir)
+        _sm = StateManager(config_dir=config_dir)
         assert os.path.isdir(os.path.join(config_dir, "scenes"))
         assert os.path.isdir(os.path.join(config_dir, "metadata"))
         assert os.path.isdir(os.path.join(config_dir, "plays"))
