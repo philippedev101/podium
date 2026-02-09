@@ -1,0 +1,467 @@
+"""Podium CLI — manage containerized environments from the terminal."""
+
+import argparse
+import json
+import os
+import sys
+
+from core.exceptions import PodiumError, SceneNotFound
+from core.models import AppSource
+
+
+def _print_table(headers: list[str], rows: list[list[str]]) -> None:
+    """Print a column-aligned table."""
+    if not rows:
+        return
+    widths = [len(h) for h in headers]
+    for row in rows:
+        for i, cell in enumerate(row):
+            widths[i] = max(widths[i], len(cell))
+    header_line = "  ".join(h.ljust(widths[i]) for i, h in enumerate(headers))
+    print(header_line)
+    print("  ".join("-" * w for w in widths))
+    for row in rows:
+        print("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)))
+
+
+def _print_json(data) -> None:
+    """Print data as formatted JSON."""
+    print(json.dumps(data, indent=2))
+
+
+def _confirm(message: str, yes: bool = False) -> bool:
+    """Prompt for confirmation. Returns True if confirmed."""
+    if yes:
+        return True
+    try:
+        answer = input(f"{message} [y/N]: ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return False
+    return answer in ("y", "yes")
+
+
+def _resolve_play_id(manager, name: str) -> str:
+    """Resolve a play name to its ID."""
+    play = manager.plays.get_play(name)
+    return play.id
+
+
+def _find_app(scene, app_name: str):
+    """Find an application in a scene by name."""
+    for app in scene.applications:
+        if app.id == app_name:
+            return app
+    return None
+
+
+def _format_bytes(n: int) -> str:
+    """Format bytes into a human-readable string."""
+    for unit in ("B", "KiB", "MiB", "GiB"):
+        if n < 1024:
+            return f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n:.1f} TiB"
+
+
+# --- Play commands ---
+
+
+def cmd_play_list(manager, args) -> int:
+    plays = manager.plays.list_plays()
+    scenes = manager.scenes.list_scenes()
+
+    if args.json:
+        data = []
+        for p in plays:
+            count = sum(1 for s in scenes if s.play_id == p.id)
+            data.append({"name": p.name, "id": p.id, "scenes": count})
+        _print_json(data)
+        return 0
+
+    if not plays:
+        print("No plays found.")
+        return 0
+
+    rows = []
+    for p in plays:
+        count = sum(1 for s in scenes if s.play_id == p.id)
+        rows.append([p.name, str(count), p.id])
+    _print_table(["NAME", "SCENES", "ID"], rows)
+    return 0
+
+
+def cmd_play_create(manager, args) -> int:
+    play = manager.create_play(args.name)
+    if args.json:
+        _print_json(play.to_dict())
+    else:
+        print(f"Created play '{play.name}'")
+    return 0
+
+
+def cmd_play_rename(manager, args) -> int:
+    play = manager.rename_play(args.old_name, args.new_name)
+    if args.json:
+        _print_json(play.to_dict())
+    else:
+        print(f"Renamed play '{args.old_name}' -> '{play.name}'")
+    return 0
+
+
+def cmd_play_delete(manager, args) -> int:
+    if not _confirm(f"Delete play '{args.name}'?", args.yes):
+        print("Aborted.")
+        return 1
+    manager.delete_play(args.name)
+    if args.json:
+        _print_json({"deleted": args.name})
+    else:
+        print(f"Deleted play '{args.name}'")
+    return 0
+
+
+# --- Scene commands ---
+
+
+def cmd_scene_list(manager, args) -> int:
+    play_id = None
+    if args.play:
+        play_id = _resolve_play_id(manager, args.play)
+
+    scenes = manager.scenes.list_scenes(play_id=play_id)
+    plays = {p.id: p.name for p in manager.plays.list_plays()}
+
+    if args.json:
+        data = []
+        for s in scenes:
+            data.append({
+                "name": s.name,
+                "id": s.id,
+                "state": s.state.value,
+                "image": s.image,
+                "play": plays.get(s.play_id, ""),
+                "apps": len(s.applications),
+            })
+        _print_json(data)
+        return 0
+
+    if not scenes:
+        print("No scenes found.")
+        return 0
+
+    rows = []
+    for s in scenes:
+        play_name = plays.get(s.play_id, "")
+        rows.append([s.name, s.state.value, s.image, play_name, str(len(s.applications))])
+    _print_table(["NAME", "STATE", "IMAGE", "PLAY", "APPS"], rows)
+    return 0
+
+
+def cmd_scene_create(manager, args) -> int:
+    play_id = ""
+    if args.play:
+        play_id = _resolve_play_id(manager, args.play)
+
+    image = args.image or "ubuntu:24.04"
+    scene = manager.create_scene(args.name, play_id=play_id, image=image)
+
+    if args.json:
+        _print_json({"name": scene.name, "id": scene.id, "image": scene.image})
+    else:
+        print(f"Created scene '{scene.name}' (image: {scene.image})")
+    return 0
+
+
+def cmd_scene_start(manager, args) -> int:
+    scene = manager.scenes.get_scene_by_name(args.name)
+    print(f"Starting scene '{scene.name}'...")
+    manager.launch_scene(scene.id)
+    if args.json:
+        _print_json({"name": scene.name, "state": scene.state.value})
+    else:
+        print(f"Scene '{scene.name}' is now running.")
+    return 0
+
+
+def cmd_scene_stop(manager, args) -> int:
+    scene = manager.scenes.get_scene_by_name(args.name)
+    print(f"Stopping scene '{scene.name}'...")
+    manager.stop_scene(scene.id)
+    if args.json:
+        _print_json({"name": scene.name, "state": scene.state.value})
+    else:
+        print(f"Scene '{scene.name}' stopped.")
+    return 0
+
+
+def cmd_scene_delete(manager, args) -> int:
+    scene = manager.scenes.get_scene_by_name(args.name)
+    if not _confirm(f"Delete scene '{scene.name}'?", args.yes):
+        print("Aborted.")
+        return 1
+    manager.delete_scene(scene.id)
+    if args.json:
+        _print_json({"deleted": args.name})
+    else:
+        print(f"Deleted scene '{args.name}'")
+    return 0
+
+
+def cmd_scene_status(manager, args) -> int:
+    scene = manager.scenes.get_scene_by_name(args.name)
+    plays = {p.id: p.name for p in manager.plays.list_plays()}
+    play_name = plays.get(scene.play_id, "")
+
+    if args.json:
+        data = {
+            "name": scene.name,
+            "id": scene.id,
+            "state": scene.state.value,
+            "image": scene.image,
+            "play": play_name,
+            "applications": [a.to_dict() for a in scene.applications],
+        }
+        if scene.state.value == "running":
+            try:
+                stats = manager.engine.get_container_stats(scene.name)
+                data["stats"] = {
+                    "cpu_percent": stats.cpu_percent,
+                    "mem_usage": stats.mem_usage_bytes,
+                    "mem_limit": stats.mem_limit_bytes,
+                }
+            except PodiumError:
+                pass
+        _print_json(data)
+        return 0
+
+    print(f"Name:   {scene.name}")
+    print(f"ID:     {scene.id}")
+    print(f"State:  {scene.state.value}")
+    print(f"Image:  {scene.image}")
+    if play_name:
+        print(f"Play:   {play_name}")
+    if scene.error_message:
+        print(f"Error:  {scene.error_message}")
+
+    if scene.applications:
+        print(f"\nApplications ({len(scene.applications)}):")
+        for app in scene.applications:
+            auto = "auto" if app.autolaunch else "manual"
+            print(f"  - {app.id} ({app.source.value}, {auto})")
+
+    if scene.state.value == "running":
+        try:
+            stats = manager.engine.get_container_stats(scene.name)
+            mem_used = _format_bytes(stats.mem_usage_bytes)
+            mem_limit = _format_bytes(stats.mem_limit_bytes)
+            print(f"\nResources:")
+            print(f"  CPU:    {stats.cpu_percent:.1f}%")
+            print(f"  Memory: {mem_used} / {mem_limit}")
+        except PodiumError:
+            pass
+
+    return 0
+
+
+def cmd_scene_add_app(manager, args) -> int:
+    scene = manager.scenes.get_scene_by_name(args.scene)
+    source = AppSource(args.source) if args.source else AppSource.APT
+    manager.scenes.add_application(scene.id, args.name, source=source)
+    if args.json:
+        _print_json({"scene": args.scene, "app": args.name, "source": source.value})
+    else:
+        print(f"Added app '{args.name}' to scene '{args.scene}'")
+    return 0
+
+
+def cmd_scene_remove_app(manager, args) -> int:
+    scene = manager.scenes.get_scene_by_name(args.scene)
+    manager.scenes.remove_application(scene.id, args.name)
+    if args.json:
+        _print_json({"scene": args.scene, "removed": args.name})
+    else:
+        print(f"Removed app '{args.name}' from scene '{args.scene}'")
+    return 0
+
+
+def cmd_scene_enable_app(manager, args) -> int:
+    scene = manager.scenes.get_scene_by_name(args.scene)
+    app = _find_app(scene, args.name)
+    if app is None:
+        print(f"Error: app '{args.name}' not found in scene '{args.scene}'", file=sys.stderr)
+        return 1
+    app.autolaunch = True
+    manager.update_scene(scene)
+    if args.json:
+        _print_json({"scene": args.scene, "app": args.name, "autolaunch": True})
+    else:
+        print(f"Enabled autolaunch for '{args.name}' in scene '{args.scene}'")
+    return 0
+
+
+def cmd_scene_disable_app(manager, args) -> int:
+    scene = manager.scenes.get_scene_by_name(args.scene)
+    app = _find_app(scene, args.name)
+    if app is None:
+        print(f"Error: app '{args.name}' not found in scene '{args.scene}'", file=sys.stderr)
+        return 1
+    app.autolaunch = False
+    manager.update_scene(scene)
+    if args.json:
+        _print_json({"scene": args.scene, "app": args.name, "autolaunch": False})
+    else:
+        print(f"Disabled autolaunch for '{args.name}' in scene '{args.scene}'")
+    return 0
+
+
+# --- Parser ---
+
+
+def _global_options() -> argparse.ArgumentParser:
+    """Shared parent parser with global options."""
+    parent = argparse.ArgumentParser(add_help=False)
+    parent.add_argument("--json", action="store_true", help="Output as JSON")
+    parent.add_argument("-v", "--verbose", action="store_true", help="Enable debug logging")
+    parent.add_argument(
+        "--config-dir", metavar="PATH",
+        help="Custom config directory (env: PODIUM_CONFIG_DIR)",
+    )
+    parent.add_argument("--yes", action="store_true", help="Skip confirmation prompts")
+    return parent
+
+
+def build_parser() -> argparse.ArgumentParser:
+    global_opts = _global_options()
+
+    parser = argparse.ArgumentParser(
+        prog="podium-cli",
+        description="Manage Podium containerized environments",
+        parents=[global_opts],
+    )
+
+    subparsers = parser.add_subparsers(dest="command")
+
+    # --- play ---
+    play_parser = subparsers.add_parser("play", help="Manage plays", parents=[global_opts])
+    play_sub = play_parser.add_subparsers(dest="subcommand")
+
+    play_sub.add_parser("list", help="List all plays", parents=[global_opts])
+
+    p = play_sub.add_parser("create", help="Create a new play", parents=[global_opts])
+    p.add_argument("name", help="Play name")
+
+    p = play_sub.add_parser("rename", help="Rename a play", parents=[global_opts])
+    p.add_argument("old_name", help="Current name")
+    p.add_argument("new_name", help="New name")
+
+    p = play_sub.add_parser("delete", help="Delete a play", parents=[global_opts])
+    p.add_argument("name", help="Play name")
+
+    # --- scene ---
+    scene_parser = subparsers.add_parser("scene", help="Manage scenes", parents=[global_opts])
+    scene_sub = scene_parser.add_subparsers(dest="subcommand")
+
+    p = scene_sub.add_parser("list", help="List all scenes", parents=[global_opts])
+    p.add_argument("--play", metavar="NAME", help="Filter by play name")
+
+    p = scene_sub.add_parser("create", help="Create a new scene", parents=[global_opts])
+    p.add_argument("name", help="Scene name")
+    p.add_argument("--play", metavar="NAME", help="Assign to a play")
+    p.add_argument("--image", metavar="IMAGE", help="Container image (default: ubuntu:24.04)")
+
+    p = scene_sub.add_parser("start", help="Start a scene", parents=[global_opts])
+    p.add_argument("name", help="Scene name")
+
+    p = scene_sub.add_parser("stop", help="Stop a scene", parents=[global_opts])
+    p.add_argument("name", help="Scene name")
+
+    p = scene_sub.add_parser("delete", help="Delete a scene", parents=[global_opts])
+    p.add_argument("name", help="Scene name")
+
+    p = scene_sub.add_parser("status", help="Show scene details and stats", parents=[global_opts])
+    p.add_argument("name", help="Scene name")
+
+    p = scene_sub.add_parser("add-app", help="Add an application to a scene", parents=[global_opts])
+    p.add_argument("scene", help="Scene name")
+    p.add_argument("--name", required=True, help="Application name")
+    p.add_argument("--source", choices=["apt", "flatpak", "snap", "appimage"], help="Install source")
+
+    p = scene_sub.add_parser("remove-app", help="Remove an application from a scene", parents=[global_opts])
+    p.add_argument("scene", help="Scene name")
+    p.add_argument("--name", required=True, help="Application name")
+
+    p = scene_sub.add_parser("enable-app", help="Enable autolaunch for an app", parents=[global_opts])
+    p.add_argument("scene", help="Scene name")
+    p.add_argument("--name", required=True, help="Application name")
+
+    p = scene_sub.add_parser("disable-app", help="Disable autolaunch for an app", parents=[global_opts])
+    p.add_argument("scene", help="Scene name")
+    p.add_argument("--name", required=True, help="Application name")
+
+    return parser
+
+
+# --- Dispatch ---
+
+_DISPATCH = {
+    ("play", "list"): cmd_play_list,
+    ("play", "create"): cmd_play_create,
+    ("play", "rename"): cmd_play_rename,
+    ("play", "delete"): cmd_play_delete,
+    ("scene", "list"): cmd_scene_list,
+    ("scene", "create"): cmd_scene_create,
+    ("scene", "start"): cmd_scene_start,
+    ("scene", "stop"): cmd_scene_stop,
+    ("scene", "delete"): cmd_scene_delete,
+    ("scene", "status"): cmd_scene_status,
+    ("scene", "add-app"): cmd_scene_add_app,
+    ("scene", "remove-app"): cmd_scene_remove_app,
+    ("scene", "enable-app"): cmd_scene_enable_app,
+    ("scene", "disable-app"): cmd_scene_disable_app,
+}
+
+
+def main() -> int:
+    parser = build_parser()
+    args = parser.parse_args()
+
+    if not args.command:
+        parser.print_help()
+        return 1
+
+    if not args.subcommand:
+        # Print help for the subcommand group
+        parser.parse_args([args.command, "--help"])
+        return 1
+
+    handler = _DISPATCH.get((args.command, args.subcommand))
+    if handler is None:
+        parser.print_help()
+        return 1
+
+    config_dir = args.config_dir or os.environ.get("PODIUM_CONFIG_DIR")
+
+    from core.podium_manager import PodiumManager
+    manager = PodiumManager(config_dir=config_dir, debug=args.verbose)
+
+    try:
+        manager.startup()
+    except PodiumError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        if args.verbose:
+            import traceback
+            traceback.print_exc()
+        return 1
+
+    try:
+        return handler(manager, args)
+    except PodiumError as e:
+        if args.json:
+            _print_json({"error": str(e)})
+        else:
+            print(f"Error: {e}", file=sys.stderr)
+        if args.verbose:
+            import traceback
+            traceback.print_exc()
+        return 1

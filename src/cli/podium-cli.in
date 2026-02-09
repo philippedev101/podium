@@ -1,0 +1,19 @@
+#!@PYTHON@
+
+import sys
+import os
+
+# --- CONFIGURE PATHS ---
+pkgdatadir = '@pkgdatadir@'
+builddir = '@builddir@'
+
+# Add the project's 'src' directory to the path for development mode
+if os.path.exists(os.path.join(os.path.dirname(builddir), 'src')):
+    sys.path.insert(0, os.path.join(os.path.dirname(builddir), 'src'))
+# For the installed case, our python module is inside pkgdatadir
+else:
+    sys.path.insert(0, pkgdatadir)
+
+from cli.main import main
+
+sys.exit(main())

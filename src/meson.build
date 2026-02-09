@@ -73,6 +73,14 @@ podium_executable_target = configure_file(
   install_dir: get_option('bindir')
 )
 
+podium_cli_target = configure_file(
+  input: 'cli/podium-cli.in',
+  output: 'podium-cli',
+  configuration: conf_data,
+  install: true,
+  install_dir: get_option('bindir')
+)
+
 # --- Development Run Target ---
 # This is now simpler. It just runs the configured script.
 run_target(
