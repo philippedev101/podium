@@ -6,15 +6,20 @@ gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 
 from gi.repository import Adw, Gio
+from core.dbus_service import DbusService
+from core.podium_manager import PodiumManager
 # This import is now safe, because podium.in has already loaded the resources
 from .window import PodiumWindow
 
 class PodiumApplication(Adw.Application):
     """The main Podium application."""
 
-    def __init__(self, **kwargs):
+    def __init__(self, version: str = "", **kwargs):
         super().__init__(application_id='io.github.philippedev101.Podium', **kwargs)
         self.connect('activate', self.on_activate)
+        self._version = version
+        self._manager: PodiumManager | None = None
+        self._dbus_service: DbusService | None = None
 
     def on_activate(self, app):
         """The activate signal handler."""
@@ -27,8 +32,22 @@ class PodiumApplication(Adw.Application):
         """The startup signal handler."""
         Adw.Application.do_startup(self)
 
+        self._manager = PodiumManager()
+        self._manager.startup()
+
+        self._dbus_service = DbusService(self._manager, self._version)
+        connection = self.get_dbus_connection()
+        if connection:
+            self._dbus_service.register(connection)
+
+    def do_shutdown(self):
+        """The shutdown signal handler."""
+        if self._dbus_service:
+            self._dbus_service.unregister()
+        Adw.Application.do_shutdown(self)
+
 
 def main(version):
     """The application's entry point."""
-    app = PodiumApplication()
+    app = PodiumApplication(version=version)
     return app.run(sys.argv)

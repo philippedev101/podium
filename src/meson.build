@@ -19,6 +19,7 @@ install_data(
     'core/play_manager.py',
     'core/scene_manager.py',
     'core/podium_manager.py',
+    'core/dbus_service.py',
   ],
   install_dir: join_paths(python_module_dir, 'core')
 )
