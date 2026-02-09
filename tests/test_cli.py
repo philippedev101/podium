@@ -1,0 +1,371 @@
+"""Tests for cli.main — argument parsing, output format, error handling."""
+
+import json
+import sys
+from io import StringIO
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from cli.main import (
+    _confirm,
+    _format_bytes,
+    _print_table,
+    build_parser,
+    cmd_play_create,
+    cmd_play_delete,
+    cmd_play_list,
+    cmd_play_rename,
+    cmd_scene_add_app,
+    cmd_scene_create,
+    cmd_scene_delete,
+    cmd_scene_disable_app,
+    cmd_scene_enable_app,
+    cmd_scene_list,
+    cmd_scene_remove_app,
+    cmd_scene_start,
+    cmd_scene_status,
+    cmd_scene_stop,
+)
+from core.exceptions import PodiumError, SceneNotFound
+from core.models import AppSource, Application, Play, Scene, SceneState
+
+
+@pytest.fixture
+def mock_mgr():
+    mgr = MagicMock()
+    mgr.plays.list_plays.return_value = [
+        Play(id="p1", name="dev", order=0),
+        Play(id="p2", name="staging", order=1),
+    ]
+    mgr.scenes.list_scenes.return_value = [
+        Scene(id="s1", name="my-scene", play_id="p1", state=SceneState.STOPPED, image="ubuntu:24.04"),
+    ]
+    mgr.scenes.get_scene_by_name.return_value = Scene(
+        id="s1", name="my-scene", play_id="p1",
+        state=SceneState.STOPPED, image="ubuntu:24.04",
+        applications=[Application(id="vim", source=AppSource.APT, autolaunch=True)],
+    )
+    mgr.plays.get_play.return_value = Play(id="p1", name="dev", order=0)
+    mgr.create_play.return_value = Play(id="p1", name="new-play", order=0)
+    mgr.rename_play.return_value = Play(id="p1", name="renamed", order=0)
+    mgr.create_scene.return_value = Scene(id="s2", name="new-scene", image="ubuntu:24.04")
+    return mgr
+
+
+def make_args(**kwargs):
+    """Create a namespace object simulating parsed args."""
+    defaults = {"json": False, "verbose": False, "yes": False}
+    defaults.update(kwargs)
+    return type("Args", (), defaults)()
+
+
+# --- Parser ---
+
+
+class TestBuildParser:
+    def test_produces_parser(self):
+        parser = build_parser()
+        assert parser is not None
+
+    def test_parse_play_list(self):
+        parser = build_parser()
+        args = parser.parse_args(["play", "list"])
+        assert args.command == "play"
+        assert args.subcommand == "list"
+
+    def test_parse_scene_create(self):
+        parser = build_parser()
+        args = parser.parse_args(["scene", "create", "my-scene", "--image", "fedora:40"])
+        assert args.command == "scene"
+        assert args.subcommand == "create"
+        assert args.name == "my-scene"
+        assert args.image == "fedora:40"
+
+    def test_parse_global_json_flag(self):
+        parser = build_parser()
+        args = parser.parse_args(["play", "list", "--json"])
+        assert args.json is True
+
+    def test_parse_yes_flag(self):
+        parser = build_parser()
+        args = parser.parse_args(["play", "delete", "--yes", "my-play"])
+        assert args.yes is True
+
+
+# --- Play commands ---
+
+
+class TestPlayList:
+    def test_table_output(self, mock_mgr, capsys):
+        args = make_args()
+        result = cmd_play_list(mock_mgr, args)
+        assert result == 0
+        output = capsys.readouterr().out
+        assert "dev" in output
+        assert "staging" in output
+
+    def test_json_output(self, mock_mgr, capsys):
+        args = make_args(json=True)
+        result = cmd_play_list(mock_mgr, args)
+        assert result == 0
+        data = json.loads(capsys.readouterr().out)
+        assert isinstance(data, list)
+        assert data[0]["name"] == "dev"
+
+    def test_empty_list(self, mock_mgr, capsys):
+        mock_mgr.plays.list_plays.return_value = []
+        mock_mgr.scenes.list_scenes.return_value = []
+        args = make_args()
+        result = cmd_play_list(mock_mgr, args)
+        assert result == 0
+        assert "No plays" in capsys.readouterr().out
+
+
+class TestPlayCreate:
+    def test_success(self, mock_mgr, capsys):
+        args = make_args(name="new-play")
+        result = cmd_play_create(mock_mgr, args)
+        assert result == 0
+        assert "Created play" in capsys.readouterr().out
+
+    def test_json(self, mock_mgr, capsys):
+        args = make_args(name="new-play", json=True)
+        result = cmd_play_create(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert data["name"] == "new-play"
+
+
+class TestPlayRename:
+    def test_success(self, mock_mgr, capsys):
+        args = make_args(old_name="old", new_name="new")
+        result = cmd_play_rename(mock_mgr, args)
+        assert result == 0
+        assert "Renamed" in capsys.readouterr().out
+
+
+class TestPlayDelete:
+    def test_with_yes(self, mock_mgr, capsys):
+        args = make_args(name="dev", yes=True)
+        result = cmd_play_delete(mock_mgr, args)
+        assert result == 0
+        assert "Deleted" in capsys.readouterr().out
+
+    def test_aborted(self, mock_mgr, capsys):
+        args = make_args(name="dev", yes=False)
+        with patch("cli.main.input", return_value="n"):
+            result = cmd_play_delete(mock_mgr, args)
+        assert result == 1
+        assert "Aborted" in capsys.readouterr().out
+
+
+# --- Scene commands ---
+
+
+class TestSceneList:
+    def test_table_output(self, mock_mgr, capsys):
+        args = make_args(play=None)
+        result = cmd_scene_list(mock_mgr, args)
+        assert result == 0
+        output = capsys.readouterr().out
+        assert "my-scene" in output
+
+    def test_json_output(self, mock_mgr, capsys):
+        args = make_args(play=None, json=True)
+        result = cmd_scene_list(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert isinstance(data, list)
+        assert data[0]["name"] == "my-scene"
+
+    def test_filter_by_play(self, mock_mgr, capsys):
+        args = make_args(play="dev")
+        result = cmd_scene_list(mock_mgr, args)
+        assert result == 0
+        mock_mgr.scenes.list_scenes.assert_called_with(play_id="p1")
+
+    def test_empty_list(self, mock_mgr, capsys):
+        mock_mgr.scenes.list_scenes.return_value = []
+        args = make_args(play=None)
+        result = cmd_scene_list(mock_mgr, args)
+        assert "No scenes" in capsys.readouterr().out
+
+
+class TestSceneCreate:
+    def test_success(self, mock_mgr, capsys):
+        args = make_args(name="new", play=None, image=None)
+        result = cmd_scene_create(mock_mgr, args)
+        assert result == 0
+        assert "Created scene" in capsys.readouterr().out
+
+    def test_with_image(self, mock_mgr, capsys):
+        args = make_args(name="new", play=None, image="fedora:40")
+        cmd_scene_create(mock_mgr, args)
+        mock_mgr.create_scene.assert_called_with("new", play_id="", image="fedora:40")
+
+    def test_with_play(self, mock_mgr, capsys):
+        args = make_args(name="new", play="dev", image=None)
+        cmd_scene_create(mock_mgr, args)
+        mock_mgr.create_scene.assert_called_with("new", play_id="p1", image="ubuntu:24.04")
+
+
+class TestSceneStart:
+    def test_success(self, mock_mgr, capsys):
+        args = make_args(name="my-scene")
+        result = cmd_scene_start(mock_mgr, args)
+        assert result == 0
+        mock_mgr.launch_scene.assert_called_once()
+
+    def test_json(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", json=True)
+        cmd_scene_start(mock_mgr, args)
+        output = capsys.readouterr().out
+        # Output has "Starting scene..." then pretty-printed JSON
+        # Find the JSON portion by locating the first '{'
+        json_start = output.index("{")
+        data = json.loads(output[json_start:])
+        assert "state" in data
+
+
+class TestSceneStop:
+    def test_success(self, mock_mgr, capsys):
+        args = make_args(name="my-scene")
+        result = cmd_scene_stop(mock_mgr, args)
+        assert result == 0
+        mock_mgr.stop_scene.assert_called_once()
+
+
+class TestSceneDelete:
+    def test_with_yes(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", yes=True)
+        result = cmd_scene_delete(mock_mgr, args)
+        assert result == 0
+        mock_mgr.delete_scene.assert_called_once()
+
+
+class TestSceneStatus:
+    def test_text_output(self, mock_mgr, capsys):
+        args = make_args(name="my-scene")
+        result = cmd_scene_status(mock_mgr, args)
+        assert result == 0
+        output = capsys.readouterr().out
+        assert "my-scene" in output
+        assert "stopped" in output
+
+    def test_json_output(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", json=True)
+        result = cmd_scene_status(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert data["name"] == "my-scene"
+        assert "applications" in data
+
+    def test_shows_applications(self, mock_mgr, capsys):
+        args = make_args(name="my-scene")
+        cmd_scene_status(mock_mgr, args)
+        output = capsys.readouterr().out
+        assert "vim" in output
+        assert "auto" in output
+
+
+# --- App commands ---
+
+
+class TestSceneAddApp:
+    def test_success(self, mock_mgr, capsys):
+        args = make_args(scene="my-scene", name="git", source=None)
+        result = cmd_scene_add_app(mock_mgr, args)
+        assert result == 0
+        mock_mgr.scenes.add_application.assert_called_once()
+
+    def test_with_source(self, mock_mgr, capsys):
+        args = make_args(scene="my-scene", name="firefox", source="flatpak")
+        cmd_scene_add_app(mock_mgr, args)
+        call_args = mock_mgr.scenes.add_application.call_args
+        assert call_args[1]["source"] == AppSource.FLATPAK
+
+
+class TestSceneRemoveApp:
+    def test_success(self, mock_mgr, capsys):
+        args = make_args(scene="my-scene", name="vim")
+        result = cmd_scene_remove_app(mock_mgr, args)
+        assert result == 0
+        mock_mgr.scenes.remove_application.assert_called_once()
+
+
+class TestSceneEnableApp:
+    def test_success(self, mock_mgr, capsys):
+        args = make_args(scene="my-scene", name="vim")
+        result = cmd_scene_enable_app(mock_mgr, args)
+        assert result == 0
+        assert "Enabled" in capsys.readouterr().out
+
+    def test_app_not_found(self, mock_mgr, capsys):
+        args = make_args(scene="my-scene", name="nonexistent")
+        result = cmd_scene_enable_app(mock_mgr, args)
+        assert result == 1
+
+
+class TestSceneDisableApp:
+    def test_success(self, mock_mgr, capsys):
+        # The mock scene has vim with autolaunch=True
+        args = make_args(scene="my-scene", name="vim")
+        result = cmd_scene_disable_app(mock_mgr, args)
+        assert result == 0
+        assert "Disabled" in capsys.readouterr().out
+
+    def test_app_not_found(self, mock_mgr, capsys):
+        args = make_args(scene="my-scene", name="ghost")
+        result = cmd_scene_disable_app(mock_mgr, args)
+        assert result == 1
+
+
+# --- Utility functions ---
+
+
+class TestConfirm:
+    def test_yes_flag(self):
+        assert _confirm("delete?", yes=True) is True
+
+    def test_user_yes(self):
+        with patch("cli.main.input", return_value="y"):
+            assert _confirm("delete?") is True
+
+    def test_user_no(self):
+        with patch("cli.main.input", return_value="n"):
+            assert _confirm("delete?") is False
+
+    def test_eof(self):
+        with patch("cli.main.input", side_effect=EOFError):
+            assert _confirm("delete?") is False
+
+    def test_keyboard_interrupt(self):
+        with patch("cli.main.input", side_effect=KeyboardInterrupt):
+            assert _confirm("delete?") is False
+
+
+class TestFormatBytes:
+    def test_bytes(self):
+        assert _format_bytes(500) == "500.0 B"
+
+    def test_kib(self):
+        assert _format_bytes(2048) == "2.0 KiB"
+
+    def test_mib(self):
+        assert _format_bytes(5 * 1024 * 1024) == "5.0 MiB"
+
+    def test_gib(self):
+        assert _format_bytes(2 * 1024 * 1024 * 1024) == "2.0 GiB"
+
+    def test_tib(self):
+        assert _format_bytes(2 * 1024 * 1024 * 1024 * 1024) == "2.0 TiB"
+
+
+class TestPrintTable:
+    def test_formats_columns(self, capsys):
+        _print_table(["NAME", "AGE"], [["Alice", "30"], ["Bob", "25"]])
+        output = capsys.readouterr().out
+        assert "Alice" in output
+        assert "NAME" in output
+
+    def test_empty_rows(self, capsys):
+        _print_table(["NAME"], [])
+        assert capsys.readouterr().out == ""

@@ -1,0 +1,429 @@
+"""Tests for core.container_engine — mocked Podman REST API + Distrobox CLI."""
+
+import subprocess
+import threading
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from core.container_engine import ContainerEngine, run_in_thread
+from core.exceptions import (
+    ContainerAlreadyRunning,
+    ContainerAlreadyStopped,
+    ContainerCreationFailed,
+    ContainerNotFound,
+    DistroboxNotFound,
+    IncompatibleDistroboxVersion,
+    PodiumError,
+    PodmanServiceUnavailable,
+)
+from core.models import ContainerInfo, ContainerStats
+
+
+@pytest.fixture
+def engine():
+    return ContainerEngine(socket_path="/tmp/test.sock")
+
+
+# --- Podman availability ---
+
+
+class TestCheckPodmanAvailable:
+    def test_available(self, engine):
+        with patch.object(engine, "_request", return_value=(200, {})):
+            assert engine.check_podman_available() is True
+
+    def test_unavailable_error(self, engine):
+        with patch.object(engine, "_request", side_effect=PodmanServiceUnavailable("no")):
+            assert engine.check_podman_available() is False
+
+    def test_unavailable_bad_status(self, engine):
+        with patch.object(engine, "_request", return_value=(500, {})):
+            assert engine.check_podman_available() is False
+
+
+# --- Container exists ---
+
+
+class TestContainerExists:
+    def test_exists(self, engine):
+        with patch.object(engine, "_request", return_value=(200, {})):
+            assert engine.container_exists("test") is True
+
+    def test_not_exists(self, engine):
+        with patch.object(engine, "_request", return_value=(404, {})):
+            assert engine.container_exists("test") is False
+
+
+# --- Container status ---
+
+
+class TestGetContainerStatus:
+    def test_success(self, engine):
+        data = {
+            "Id": "abc123",
+            "State": {"Status": "running"},
+            "ImageName": "ubuntu:24.04",
+        }
+        with patch.object(engine, "_request", return_value=(200, data)):
+            info = engine.get_container_status("test")
+        assert isinstance(info, ContainerInfo)
+        assert info.id == "abc123"
+        assert info.name == "test"
+        assert info.status == "running"
+        assert info.image == "ubuntu:24.04"
+
+    def test_not_found(self, engine):
+        with patch.object(engine, "_request", return_value=(404, {})):
+            with pytest.raises(ContainerNotFound):
+                engine.get_container_status("test")
+
+    def test_other_error(self, engine):
+        with patch.object(engine, "_request", return_value=(500, "error")):
+            with pytest.raises(PodiumError):
+                engine.get_container_status("test")
+
+
+# --- Start container ---
+
+
+class TestStartContainer:
+    def test_success_200(self, engine):
+        with patch.object(engine, "_request", return_value=(200, {})):
+            engine.start_container("test")  # no exception
+
+    def test_success_204(self, engine):
+        with patch.object(engine, "_request", return_value=(204, {})):
+            engine.start_container("test")
+
+    def test_already_running(self, engine):
+        with patch.object(engine, "_request", return_value=(304, {})):
+            with pytest.raises(ContainerAlreadyRunning):
+                engine.start_container("test")
+
+    def test_not_found(self, engine):
+        with patch.object(engine, "_request", return_value=(404, {})):
+            with pytest.raises(ContainerNotFound):
+                engine.start_container("test")
+
+    def test_other_error(self, engine):
+        with patch.object(engine, "_request", return_value=(500, "bad")):
+            with pytest.raises(PodiumError):
+                engine.start_container("test")
+
+
+# --- Stop container ---
+
+
+class TestStopContainer:
+    def test_success_200(self, engine):
+        with patch.object(engine, "_request", return_value=(200, {})):
+            engine.stop_container("test")
+
+    def test_success_204(self, engine):
+        with patch.object(engine, "_request", return_value=(204, {})):
+            engine.stop_container("test")
+
+    def test_already_stopped(self, engine):
+        with patch.object(engine, "_request", return_value=(304, {})):
+            with pytest.raises(ContainerAlreadyStopped):
+                engine.stop_container("test")
+
+    def test_not_found(self, engine):
+        with patch.object(engine, "_request", return_value=(404, {})):
+            with pytest.raises(ContainerNotFound):
+                engine.stop_container("test")
+
+    def test_other_error(self, engine):
+        with patch.object(engine, "_request", return_value=(500, "bad")):
+            with pytest.raises(PodiumError):
+                engine.stop_container("test")
+
+
+# --- Delete container ---
+
+
+class TestDeleteContainer:
+    def test_success(self, engine):
+        with patch.object(engine, "_request", return_value=(200, {})) as mock:
+            engine.delete_container("test", force=True)
+        # Check force param in URL
+        mock.assert_called_once()
+        call_args = mock.call_args
+        assert "force=true" in call_args[0][1]
+
+    def test_not_found(self, engine):
+        with patch.object(engine, "_request", return_value=(404, {})):
+            with pytest.raises(ContainerNotFound):
+                engine.delete_container("test")
+
+    def test_no_force(self, engine):
+        with patch.object(engine, "_request", return_value=(200, {})) as mock:
+            engine.delete_container("test", force=False)
+        call_args = mock.call_args
+        assert "force" not in call_args[0][1]
+
+
+# --- Container stats ---
+
+
+class TestGetContainerStats:
+    def test_success(self, engine):
+        data = {
+            "Stats": [
+                {
+                    "CPU": 15.5,
+                    "MemUsage": 1024,
+                    "MemLimit": 4096,
+                    "NetInput": 100,
+                    "NetOutput": 200,
+                }
+            ]
+        }
+        with patch.object(engine, "_request", return_value=(200, data)):
+            stats = engine.get_container_stats("test")
+        assert isinstance(stats, ContainerStats)
+        assert stats.cpu_percent == 15.5
+        assert stats.mem_usage_bytes == 1024
+        assert stats.net_input_bytes == 100
+
+    def test_not_found(self, engine):
+        with patch.object(engine, "_request", return_value=(404, {})):
+            with pytest.raises(ContainerNotFound):
+                engine.get_container_stats("test")
+
+    def test_other_error(self, engine):
+        with patch.object(engine, "_request", return_value=(500, "bad")):
+            with pytest.raises(PodiumError):
+                engine.get_container_stats("test")
+
+
+# --- Exec in container ---
+
+
+class TestExecInContainer:
+    def test_success(self, engine):
+        responses = [
+            (201, {"Id": "exec123"}),  # create exec
+            (200, "output text"),       # start exec
+            (200, {"ExitCode": 0}),     # inspect exec
+        ]
+        call_count = [0]
+
+        def mock_request(method, path, **kwargs):
+            result = responses[call_count[0]]
+            call_count[0] += 1
+            return result
+
+        with patch.object(engine, "_request", side_effect=mock_request):
+            code, output = engine.exec_in_container("test", ["ls"])
+        assert code == 0
+        assert output == "output text"
+
+    def test_container_not_found(self, engine):
+        with patch.object(engine, "_request", return_value=(404, {})):
+            with pytest.raises(ContainerNotFound):
+                engine.exec_in_container("test", ["ls"])
+
+
+# --- List managed containers ---
+
+
+class TestListManagedContainers:
+    def test_success(self, engine):
+        data = [
+            {
+                "Id": "abc123",
+                "Names": ["my-container"],
+                "State": "running",
+                "Image": "ubuntu:24.04",
+            }
+        ]
+        with patch.object(engine, "_request", return_value=(200, data)):
+            containers = engine.list_managed_containers()
+        assert len(containers) == 1
+        assert containers[0].name == "my-container"
+        assert containers[0].status == "running"
+
+    def test_empty(self, engine):
+        with patch.object(engine, "_request", return_value=(200, [])):
+            containers = engine.list_managed_containers()
+        assert containers == []
+
+    def test_error_returns_empty(self, engine):
+        with patch.object(engine, "_request", return_value=(500, "error")):
+            containers = engine.list_managed_containers()
+        assert containers == []
+
+    def test_no_names_uses_id_prefix(self, engine):
+        data = [{"Id": "abcdef123456789", "Names": [], "State": "running", "Image": "ubuntu"}]
+        with patch.object(engine, "_request", return_value=(200, data)):
+            containers = engine.list_managed_containers()
+        assert containers[0].name == "abcdef123456"
+
+
+# --- Podman socket error ---
+
+
+class TestPodmanSocketError:
+    def test_request_socket_error(self, engine):
+        with patch("core.container_engine.UnixSocketHTTPConnection") as mock_conn:
+            mock_conn.return_value.request.side_effect = OSError("socket gone")
+            with pytest.raises(PodmanServiceUnavailable):
+                engine._request("GET", "/info")
+
+
+# --- Distrobox version ---
+
+
+class TestDistroboxVersion:
+    def test_parse_version(self, engine):
+        result = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="distrobox: 1.7.2.1\n", stderr=""
+        )
+        with patch.object(engine, "_run_subprocess", return_value=result):
+            version = engine.get_distrobox_version()
+        assert version == "1.7.2.1"
+
+    def test_version_failed(self, engine):
+        result = subprocess.CompletedProcess(
+            args=[], returncode=1, stdout="", stderr="not found"
+        )
+        with patch.object(engine, "_run_subprocess", return_value=result):
+            with pytest.raises(DistroboxNotFound):
+                engine.get_distrobox_version()
+
+
+# --- Distrobox availability check ---
+
+
+class TestCheckDistroboxAvailable:
+    def test_meets_minimum(self, engine):
+        result = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="distrobox: 1.7.2.1\n", stderr=""
+        )
+        with patch.object(engine, "_run_subprocess", return_value=result):
+            version = engine.check_distrobox_available(min_version="1.4.0")
+        assert version == "1.7.2.1"
+
+    def test_too_old(self, engine):
+        result = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="distrobox: 1.2.0\n", stderr=""
+        )
+        with patch.object(engine, "_run_subprocess", return_value=result):
+            with pytest.raises(IncompatibleDistroboxVersion):
+                engine.check_distrobox_available(min_version="1.4.0")
+
+    def test_exact_match(self, engine):
+        result = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="distrobox: 1.4.0\n", stderr=""
+        )
+        with patch.object(engine, "_run_subprocess", return_value=result):
+            version = engine.check_distrobox_available(min_version="1.4.0")
+        assert version == "1.4.0"
+
+
+# --- Distrobox create ---
+
+
+class TestCreateContainersFromConfig:
+    def test_success(self, engine):
+        result = subprocess.CompletedProcess(args=[], returncode=0, stdout="ok", stderr="")
+        with patch.object(engine, "_run_subprocess", return_value=result) as mock:
+            engine.create_containers_from_config("/path/to/config.ini")
+        mock.assert_called_once_with(
+            ["distrobox-assemble", "create", "--file", "/path/to/config.ini"]
+        )
+
+    def test_failure(self, engine):
+        result = subprocess.CompletedProcess(
+            args=[], returncode=1, stdout="", stderr="assemble failed"
+        )
+        with patch.object(engine, "_run_subprocess", return_value=result):
+            with pytest.raises(ContainerCreationFailed):
+                engine.create_containers_from_config("/bad.ini")
+
+
+# --- Export / unexport ---
+
+
+class TestExportApplication:
+    def test_export_success(self, engine):
+        result = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+        with patch.object(engine, "_run_subprocess", return_value=result) as mock:
+            engine.export_application("my-container", "vim")
+        cmd = mock.call_args[0][0]
+        assert "distrobox-enter" in cmd
+        assert "distrobox-export" in cmd
+        assert "--app" in cmd
+        assert "vim" in cmd
+
+    def test_export_failure(self, engine):
+        result = subprocess.CompletedProcess(
+            args=[], returncode=1, stdout="", stderr="export failed"
+        )
+        with patch.object(engine, "_run_subprocess", return_value=result):
+            with pytest.raises(PodiumError):
+                engine.export_application("my-container", "vim")
+
+    def test_unexport_success(self, engine):
+        result = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+        with patch.object(engine, "_run_subprocess", return_value=result) as mock:
+            engine.unexport_application("my-container", "vim")
+        cmd = mock.call_args[0][0]
+        assert "--delete" in cmd
+
+
+# --- _run_subprocess ---
+
+
+class TestRunSubprocess:
+    def test_file_not_found_raises_distrobox_not_found(self, engine):
+        with patch("core.container_engine.subprocess.run", side_effect=FileNotFoundError):
+            with pytest.raises(DistroboxNotFound):
+                engine._run_subprocess(["nonexistent-cmd"])
+
+    def test_timeout_raises_podium_error(self, engine):
+        with patch(
+            "core.container_engine.subprocess.run",
+            side_effect=subprocess.TimeoutExpired(cmd="test", timeout=1),
+        ):
+            with pytest.raises(PodiumError, match="timed out"):
+                engine._run_subprocess(["slow-cmd"], timeout=1)
+
+
+# --- run_in_thread ---
+
+
+class TestRunInThread:
+    def test_success_callback(self):
+        results = []
+
+        def callback(result, error):
+            results.append((result, error))
+
+        thread = run_in_thread(lambda: 42, callback=callback)
+        thread.join(timeout=2)
+        assert len(results) == 1
+        assert results[0] == (42, None)
+
+    def test_error_callback(self):
+        results = []
+
+        def callback(result, error):
+            results.append((result, error))
+
+        def failing():
+            raise ValueError("boom")
+
+        thread = run_in_thread(failing, callback=callback)
+        thread.join(timeout=2)
+        assert len(results) == 1
+        assert results[0][0] is None
+        assert isinstance(results[0][1], ValueError)
+
+    def test_returns_thread(self):
+        thread = run_in_thread(lambda: None)
+        assert isinstance(thread, threading.Thread)
+        assert thread.daemon is True
+        thread.join(timeout=2)
