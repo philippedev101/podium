@@ -284,6 +284,82 @@ class TestStopScene:
         assert SceneState.STOPPED in events
 
 
+# --- Restart scene ---
+
+
+class TestRestartScene:
+    def test_restart_stops_then_launches(self, mock_manager):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("restart-test")
+        mock_manager.launch_scene(scene.id)
+        assert scene.state == SceneState.RUNNING
+        mock_manager.restart_scene(scene.id)
+        assert scene.state == SceneState.RUNNING
+        # Stop and start both called
+        mock_manager.engine.stop_container.assert_called()
+        assert mock_manager.engine.start_container.call_count >= 2
+
+
+# --- Dismiss error ---
+
+
+class TestDismissError:
+    def test_dismiss_error_resets_state(self, mock_manager):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("error-test")
+        mock_manager.engine.start_container.side_effect = PodiumError("fail")
+        with pytest.raises(PodiumError):
+            mock_manager.launch_scene(scene.id)
+        assert scene.state == SceneState.ERROR
+
+        mock_manager.engine.start_container.side_effect = None
+        mock_manager.dismiss_error(scene.id)
+        assert scene.state == SceneState.STOPPED
+
+    def test_dismiss_error_emits_state_changed(self, mock_manager):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("error-event")
+        mock_manager.engine.start_container.side_effect = PodiumError("fail")
+        with pytest.raises(PodiumError):
+            mock_manager.launch_scene(scene.id)
+
+        events = []
+        mock_manager.subscribe(
+            EventType.SCENE_STATE_CHANGED, lambda e, **kw: events.append(kw["scene"].state)
+        )
+        mock_manager.engine.start_container.side_effect = None
+        mock_manager.dismiss_error(scene.id)
+        assert SceneState.STOPPED in events
+
+
+# --- Delete scene with container ---
+
+
+class TestDeleteSceneWithContainer:
+    def test_delete_with_container(self, mock_manager):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("delete-container")
+        mock_manager.engine.container_exists.return_value = True
+        mock_manager.engine.delete_container = MagicMock()
+        mock_manager.delete_scene(scene.id, delete_container=True)
+        mock_manager.engine.delete_container.assert_called_once_with("delete-container", force=True)
+
+    def test_delete_without_container(self, mock_manager):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("delete-no-container")
+        mock_manager.engine.delete_container = MagicMock()
+        mock_manager.delete_scene(scene.id, delete_container=False)
+        mock_manager.engine.delete_container.assert_not_called()
+
+    def test_delete_container_not_exists(self, mock_manager):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("delete-missing")
+        mock_manager.engine.container_exists.return_value = False
+        mock_manager.engine.delete_container = MagicMock()
+        mock_manager.delete_scene(scene.id, delete_container=True)
+        mock_manager.engine.delete_container.assert_not_called()
+
+
 # --- Play convenience wrappers ---
 
 

@@ -34,6 +34,7 @@ from cli.main import (
     cmd_scene_status,
     cmd_scene_stop,
     cmd_scene_unset_env,
+    main,
 )
 from core.models import Application, AppSource, Play, Scene, SceneState
 
@@ -875,3 +876,24 @@ class TestParserLogs:
         parser = build_parser()
         args = parser.parse_args(["logs", "-n", "100"])
         assert args.lines == 100
+
+
+# --- main() integration ---
+
+
+class TestMainFunction:
+    def test_no_args_returns_1(self):
+        with patch("sys.argv", ["podium-cli"]):
+            result = main()
+        assert result == 1
+
+    def test_logs_command(self, tmp_path):
+        log_file = tmp_path / "podium" / "podium.log"
+        log_file.parent.mkdir(parents=True)
+        log_file.write_text("test line\n")
+        with (
+            patch("sys.argv", ["podium-cli", "logs"]),
+            patch.dict("os.environ", {"XDG_CACHE_HOME": str(tmp_path)}),
+        ):
+            result = main()
+        assert result == 0
