@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0"/>
+  <requires lib="Adw" version="1.0"/>
+  <template class="PodiumAppCatalogDialog" parent="AdwWindow">
+    <property name="default-width">500</property>
+    <property name="default-height">600</property>
+    <property name="modal">true</property>
+    <property name="title" translatable="yes">App Catalog</property>
+    <property name="content">
+      <object class="AdwToolbarView">
+        <child type="top">
+          <object class="AdwHeaderBar" id="dialog_header">
+            <child type="start">
+              <object class="GtkButton" id="close_button">
+                <property name="label" translatable="yes">Close</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <property name="content">
+          <object class="GtkBox" id="main_box">
+            <property name="orientation">vertical</property>
+            <property name="spacing">12</property>
+            <property name="margin-top">12</property>
+            <property name="margin-bottom">12</property>
+            <property name="margin-start">12</property>
+            <property name="margin-end">12</property>
+
+            <!-- Search bar -->
+            <child>
+              <object class="GtkSearchEntry" id="search_entry">
+                <property name="placeholder-text" translatable="yes">Search applications…</property>
+              </object>
+            </child>
+
+            <!-- Category filter chips -->
+            <child>
+              <object class="GtkScrolledWindow" id="category_scroll">
+                <property name="hscrollbar-policy">automatic</property>
+                <property name="vscrollbar-policy">never</property>
+                <property name="child">
+                  <object class="GtkBox" id="category_box">
+                    <property name="orientation">horizontal</property>
+                    <property name="spacing">6</property>
+                  </object>
+                </property>
+              </object>
+            </child>
+
+            <!-- Results list -->
+            <child>
+              <object class="GtkScrolledWindow">
+                <property name="vexpand">true</property>
+                <property name="hscrollbar-policy">never</property>
+                <property name="child">
+                  <object class="AdwClamp">
+                    <property name="maximum-size">500</property>
+                    <property name="child">
+                      <object class="GtkListBox" id="results_listbox">
+                        <property name="selection-mode">none</property>
+                        <style>
+                          <class name="boxed-list"/>
+                        </style>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </child>
+
+            <!-- Empty state -->
+            <child>
+              <object class="AdwStatusPage" id="empty_page">
+                <property name="visible">false</property>
+                <property name="icon-name">edit-find-symbolic</property>
+                <property name="title" translatable="yes">No Results</property>
+                <property name="description" translatable="yes">Try a different search term or category.</property>
+              </object>
+            </child>
+
+          </object>
+        </property>
+      </object>
+    </property>
+  </template>
+</interface>

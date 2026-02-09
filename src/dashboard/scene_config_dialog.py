@@ -13,6 +13,8 @@ from gi.repository import Adw, GObject, Gtk  # noqa: E402
 
 from core.models import Application, Scene, WorkspaceConfig, WorkspaceMode  # noqa: E402
 
+from .app_catalog_dialog import PodiumAppCatalogDialog  # noqa: E402
+
 _WORKSPACE_MODES = [
     (WorkspaceMode.DYNAMIC_NEW, "Dynamic (New)"),
     (WorkspaceMode.DYNAMIC_REUSE, "Dynamic (Reuse)"),
@@ -36,6 +38,7 @@ class PodiumSceneConfigDialog(Adw.Window):
     icon_entry = Gtk.Template.Child()
     apps_listbox = Gtk.Template.Child()
     add_app_button = Gtk.Template.Child()
+    browse_catalog_button = Gtk.Template.Child()
     env_listbox = Gtk.Template.Child()
     add_env_button = Gtk.Template.Child()
     workspace_mode_combo = Gtk.Template.Child()
@@ -59,6 +62,7 @@ class PodiumSceneConfigDialog(Adw.Window):
         self.cancel_button.connect("clicked", lambda _: self.close())
         self.save_button.connect("clicked", self._on_save_clicked)
         self.add_app_button.connect("clicked", self._on_add_app_clicked)
+        self.browse_catalog_button.connect("clicked", self._on_browse_catalog_clicked)
         self.add_env_button.connect("clicked", self._on_add_env_clicked)
 
         self._setup_play_combo()
@@ -133,6 +137,19 @@ class PodiumSceneConfigDialog(Adw.Window):
         if scene.init_hooks:
             buf = self.init_hooks_textview.get_buffer()
             buf.set_text("\n".join(scene.init_hooks))
+
+    def _on_browse_catalog_clicked(self, button) -> None:
+        existing_ids = {rd["entry"].get_text().strip() for rd in self._app_rows}
+        existing_ids.discard("")
+        dialog = PodiumAppCatalogDialog(
+            existing_app_ids=existing_ids,
+            transient_for=self,
+        )
+        dialog.connect("app-selected", self._on_catalog_app_selected)
+        dialog.present()
+
+    def _on_catalog_app_selected(self, dialog, app_id: str, source: str) -> None:
+        self._add_app_row(app_id, True)
 
     def _on_add_app_clicked(self, button) -> None:
         self._add_app_row("", True)

@@ -4,6 +4,7 @@ from gi.repository import Adw, Gtk
 
 from core.podium_manager import EventType, PodiumManager
 
+from .all_scenes_view import PodiumAllScenesView  # noqa: F401
 from .event_bridge import EventBridge
 from .scene_config_dialog import PodiumSceneConfigDialog
 from .scene_detail import PodiumSceneDetail  # noqa: F401
@@ -25,6 +26,7 @@ class PodiumWindow(Adw.ApplicationWindow):
     toast_overlay = Gtk.Template.Child()
     new_play_button = Gtk.Template.Child()
     new_scene_button = Gtk.Template.Child()
+    all_scenes_view = Gtk.Template.Child()
     welcome_create_button = Gtk.Template.Child()
 
     def __init__(self, manager: PodiumManager, **kwargs):
@@ -34,6 +36,7 @@ class PodiumWindow(Adw.ApplicationWindow):
         # Wire up child widgets
         self.sidebar.set_manager(manager)
         self.scene_detail.set_manager(manager)
+        self.all_scenes_view.set_manager(manager)
 
         # Event bridge: PodiumManager events → GLib main loop
         self._bridge = EventBridge(manager)
@@ -55,6 +58,9 @@ class PodiumWindow(Adw.ApplicationWindow):
         self.scene_detail.connect("edit-scene", self._on_edit_scene)
         self.scene_detail.connect("delete-scene", self._on_delete_scene)
 
+        # All Scenes view: clicking a card selects that scene
+        self.all_scenes_view.connect("scene-activated", self._on_all_scenes_activated)
+
         # Initial sidebar population
         self._refresh_sidebar()
 
@@ -68,6 +74,10 @@ class PodiumWindow(Adw.ApplicationWindow):
 
     def _on_scenes_changed(self, **kwargs) -> None:
         self._refresh_sidebar()
+        if self.content_stack.get_visible_child_name() == "all_scenes":
+            plays = self._manager.plays.list_plays()
+            scenes = self._manager.scenes.list_scenes()
+            self.all_scenes_view.populate(scenes, plays)
 
     def _on_plays_changed(self, **kwargs) -> None:
         self._refresh_sidebar()
@@ -77,6 +87,7 @@ class PodiumWindow(Adw.ApplicationWindow):
         if scene:
             self.sidebar.update_scene_state(scene.id, scene.state)
             self.scene_detail.update_state(scene.id, scene.state)
+            self.all_scenes_view.update_scene_state(scene.id, scene.state)
 
     def _on_error_occurred(self, **kwargs) -> None:
         error = kwargs.get("error")
@@ -91,9 +102,18 @@ class PodiumWindow(Adw.ApplicationWindow):
 
     # --- Sidebar selection ---
 
+    def _on_all_scenes_activated(self, view, scene_id: str) -> None:
+        """Handle clicking a card in the All Scenes grid."""
+        self._on_scene_selected(self.sidebar, scene_id)
+
     def _on_scene_selected(self, sidebar, scene_id: str) -> None:
         if not scene_id:
-            self.content_stack.set_visible_child_name("welcome")
+            # "All Scenes" row — show the grid view
+            plays = self._manager.plays.list_plays()
+            scenes = self._manager.scenes.list_scenes()
+            self.all_scenes_view.populate(scenes, plays)
+            self.content_stack.set_visible_child_name("all_scenes")
+            self.split_view.set_show_content(True)
             return
 
         try:

@@ -81,10 +81,23 @@
                           </object>
                         </child>
                         <child>
-                          <object class="GtkButton" id="add_app_button">
-                            <property name="label" translatable="yes">Add Application</property>
+                          <object class="GtkBox" id="app_buttons_box">
+                            <property name="orientation">horizontal</property>
+                            <property name="spacing">8</property>
                             <property name="margin-top">8</property>
-                            <property name="halign">start</property>
+                            <child>
+                              <object class="GtkButton" id="add_app_button">
+                                <property name="label" translatable="yes">Add Application</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkButton" id="browse_catalog_button">
+                                <property name="label" translatable="yes">Browse Catalog</property>
+                                <style>
+                                  <class name="suggested-action"/>
+                                </style>
+                              </object>
+                            </child>
                           </object>
                         </child>
                       </object>

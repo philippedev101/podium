@@ -5,6 +5,8 @@
     <file alias="sidebar.ui">dashboard/sidebar.ui</file>
     <file alias="scene_detail.ui">dashboard/scene_detail.ui</file>
     <file alias="scene_config_dialog.ui">dashboard/scene_config_dialog.ui</file>
+    <file alias="all_scenes_view.ui">dashboard/all_scenes_view.ui</file>
+    <file alias="app_catalog_dialog.ui">dashboard/app_catalog_dialog.ui</file>
     <file alias="gtk/help-overlay.ui">dashboard/gtk/help-overlay.ui</file>
   </gresource>
 </gresources>

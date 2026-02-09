@@ -81,6 +81,14 @@
                         </property>
                       </object>
                     </child>
+                    <child>
+                      <object class="GtkStackPage">
+                        <property name="name">all_scenes</property>
+                        <property name="child">
+                          <object class="PodiumAllScenesView" id="all_scenes_view"/>
+                        </property>
+                      </object>
+                    </child>
                   </object>
                 </property>
               </object>
