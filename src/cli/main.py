@@ -380,6 +380,53 @@ def cmd_scene_disable_app(manager: PodiumManager, args: argparse.Namespace) -> i
     return 0
 
 
+def cmd_scene_exec(manager: PodiumManager, args: argparse.Namespace) -> int:
+    scene = manager.scenes.get_scene_by_name(args.name)
+    if scene.state.value != "running":
+        print(f"Error: scene '{scene.name}' is not running", file=sys.stderr)
+        return 1
+    cmd_parts = list(args.command)
+    # Strip leading '--' separator if present
+    if cmd_parts and cmd_parts[0] == "--":
+        cmd_parts = cmd_parts[1:]
+    if not cmd_parts:
+        print("Error: no command specified", file=sys.stderr)
+        return 1
+    command = " ".join(cmd_parts)
+    exit_code, output = manager.engine.exec_in_distrobox(scene.name, command)
+    if args.json:
+        _print_json({"scene": scene.name, "exit_code": exit_code, "output": output})
+    else:
+        if output:
+            print(output, end="" if output.endswith("\n") else "\n")
+    return exit_code
+
+
+def cmd_scene_set_env(manager: PodiumManager, args: argparse.Namespace) -> int:
+    scene = manager.scenes.get_scene_by_name(args.name)
+    scene.environment_variables[args.key] = args.value
+    manager.update_scene(scene)
+    if args.json:
+        _print_json({"scene": scene.name, "key": args.key, "value": args.value})
+    else:
+        print(f"Set {args.key}={args.value} on scene '{scene.name}'")
+    return 0
+
+
+def cmd_scene_unset_env(manager: PodiumManager, args: argparse.Namespace) -> int:
+    scene = manager.scenes.get_scene_by_name(args.name)
+    if args.key not in scene.environment_variables:
+        print(f"Error: variable '{args.key}' not set on scene '{scene.name}'", file=sys.stderr)
+        return 1
+    del scene.environment_variables[args.key]
+    manager.update_scene(scene)
+    if args.json:
+        _print_json({"scene": scene.name, "removed": args.key})
+    else:
+        print(f"Removed '{args.key}' from scene '{scene.name}'")
+    return 0
+
+
 def cmd_scene_export(manager: PodiumManager, args: argparse.Namespace) -> int:
     scene = manager.scenes.get_scene_by_name(args.name)
     output = args.output or f"{scene.name}.podium.yml"
@@ -526,6 +573,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("scene", help="Scene name")
     p.add_argument("--name", required=True, help="Application name")
 
+    p = scene_sub.add_parser(
+        "exec",
+        help="Execute a command in a running scene (use -- before command)",
+        parents=[global_opts],
+    )
+    p.add_argument("name", help="Scene name")
+    p.add_argument("command", nargs=argparse.REMAINDER, help="Command to execute (after --)")
+
+    p = scene_sub.add_parser("set-env", help="Set an environment variable", parents=[global_opts])
+    p.add_argument("name", help="Scene name")
+    p.add_argument("--key", required=True, help="Variable name")
+    p.add_argument("--value", required=True, help="Variable value")
+
+    p = scene_sub.add_parser(
+        "unset-env", help="Remove an environment variable", parents=[global_opts]
+    )
+    p.add_argument("name", help="Scene name")
+    p.add_argument("--key", required=True, help="Variable name")
+
     p = scene_sub.add_parser("clone", help="Clone a scene", parents=[global_opts])
     p.add_argument("name", help="Source scene name")
     p.add_argument("new_name", help="Name for the clone")
@@ -573,6 +639,9 @@ _DISPATCH = {
     ("scene", "clone"): cmd_scene_clone,
     ("scene", "status"): cmd_scene_status,
     ("scene", "dismiss-error"): cmd_scene_dismiss_error,
+    ("scene", "exec"): cmd_scene_exec,
+    ("scene", "set-env"): cmd_scene_set_env,
+    ("scene", "unset-env"): cmd_scene_unset_env,
     ("scene", "add-app"): cmd_scene_add_app,
     ("scene", "remove-app"): cmd_scene_remove_app,
     ("scene", "enable-app"): cmd_scene_enable_app,

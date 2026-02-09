@@ -22,14 +22,17 @@ from cli.main import (
     cmd_scene_disable_app,
     cmd_scene_dismiss_error,
     cmd_scene_enable_app,
+    cmd_scene_exec,
     cmd_scene_export,
     cmd_scene_import,
     cmd_scene_list,
     cmd_scene_remove_app,
     cmd_scene_restart,
+    cmd_scene_set_env,
     cmd_scene_start,
     cmd_scene_status,
     cmd_scene_stop,
+    cmd_scene_unset_env,
 )
 from core.models import Application, AppSource, Play, Scene, SceneState
 
@@ -694,3 +697,119 @@ class TestParserSceneListState:
         parser = build_parser()
         with pytest.raises(SystemExit):
             parser.parse_args(["scene", "list", "--state", "invalid"])
+
+
+# --- Scene exec ---
+
+
+class TestSceneExec:
+    def test_success(self, mock_mgr, capsys):
+        mock_mgr.scenes.get_scene_by_name.return_value = Scene(
+            id="s1", name="my-scene", state=SceneState.RUNNING
+        )
+        mock_mgr.engine.exec_in_distrobox.return_value = (0, "hello world\n")
+        args = make_args(name="my-scene", command=["echo", "hello", "world"])
+        result = cmd_scene_exec(mock_mgr, args)
+        assert result == 0
+        assert "hello world" in capsys.readouterr().out
+
+    def test_not_running(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", command=["ls"])
+        result = cmd_scene_exec(mock_mgr, args)
+        assert result == 1
+        assert "not running" in capsys.readouterr().err
+
+    def test_nonzero_exit_code(self, mock_mgr, capsys):
+        mock_mgr.scenes.get_scene_by_name.return_value = Scene(
+            id="s1", name="my-scene", state=SceneState.RUNNING
+        )
+        mock_mgr.engine.exec_in_distrobox.return_value = (1, "error\n")
+        args = make_args(name="my-scene", command=["false"])
+        result = cmd_scene_exec(mock_mgr, args)
+        assert result == 1
+
+    def test_json_output(self, mock_mgr, capsys):
+        mock_mgr.scenes.get_scene_by_name.return_value = Scene(
+            id="s1", name="my-scene", state=SceneState.RUNNING
+        )
+        mock_mgr.engine.exec_in_distrobox.return_value = (0, "output")
+        args = make_args(name="my-scene", command=["echo", "hi"], json=True)
+        cmd_scene_exec(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert data["exit_code"] == 0
+        assert data["output"] == "output"
+
+
+class TestParserSceneExec:
+    def test_parse(self):
+        parser = build_parser()
+        args = parser.parse_args(["scene", "exec", "my-scene", "--", "ls", "-la"])
+        assert args.name == "my-scene"
+        # REMAINDER captures everything after --, including the -- itself
+        assert "ls" in args.command
+        assert "-la" in args.command
+
+    def test_parse_simple(self):
+        parser = build_parser()
+        args = parser.parse_args(["scene", "exec", "my-scene", "echo", "hello"])
+        assert args.name == "my-scene"
+        assert "echo" in args.command
+
+
+# --- Scene set-env / unset-env ---
+
+
+class TestSceneSetEnv:
+    def test_success(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", key="MY_VAR", value="hello")
+        result = cmd_scene_set_env(mock_mgr, args)
+        assert result == 0
+        assert "MY_VAR=hello" in capsys.readouterr().out
+        mock_mgr.update_scene.assert_called_once()
+
+    def test_json(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", key="FOO", value="bar", json=True)
+        cmd_scene_set_env(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert data["key"] == "FOO"
+        assert data["value"] == "bar"
+
+
+class TestSceneUnsetEnv:
+    def test_success(self, mock_mgr, capsys):
+        # Set up scene with an env var
+        scene = mock_mgr.scenes.get_scene_by_name.return_value
+        scene.environment_variables = {"MY_VAR": "val"}
+        args = make_args(name="my-scene", key="MY_VAR")
+        result = cmd_scene_unset_env(mock_mgr, args)
+        assert result == 0
+        assert "Removed" in capsys.readouterr().out
+
+    def test_key_not_found(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", key="NONEXISTENT")
+        result = cmd_scene_unset_env(mock_mgr, args)
+        assert result == 1
+        assert "not set" in capsys.readouterr().err
+
+    def test_json(self, mock_mgr, capsys):
+        scene = mock_mgr.scenes.get_scene_by_name.return_value
+        scene.environment_variables = {"KEY": "val"}
+        args = make_args(name="my-scene", key="KEY", json=True)
+        cmd_scene_unset_env(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert data["removed"] == "KEY"
+
+
+class TestParserSceneEnv:
+    def test_parse_set_env(self):
+        parser = build_parser()
+        args = parser.parse_args(["scene", "set-env", "my-scene", "--key", "FOO", "--value", "bar"])
+        assert args.subcommand == "set-env"
+        assert args.key == "FOO"
+        assert args.value == "bar"
+
+    def test_parse_unset_env(self):
+        parser = build_parser()
+        args = parser.parse_args(["scene", "unset-env", "my-scene", "--key", "FOO"])
+        assert args.subcommand == "unset-env"
+        assert args.key == "FOO"
