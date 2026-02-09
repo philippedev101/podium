@@ -277,21 +277,25 @@ def cmd_scene_status(manager: PodiumManager, args: argparse.Namespace) -> int:
 def cmd_scene_add_app(manager: PodiumManager, args: argparse.Namespace) -> int:
     scene = manager.scenes.get_scene_by_name(args.scene)
     source = AppSource(args.source) if args.source else AppSource.APT
-    manager.scenes.add_application(scene.id, args.name, source=source)
+    install_now = getattr(args, "install_now", False)
+    manager.add_application(scene.id, args.name, source=source.value, install_now=install_now)
     if args.json:
         _print_json({"scene": args.scene, "app": args.name, "source": source.value})
     else:
-        print(f"Added app '{args.name}' to scene '{args.scene}'")
+        action = "Added and installed" if install_now else "Added"
+        print(f"{action} app '{args.name}' in scene '{args.scene}'")
     return 0
 
 
 def cmd_scene_remove_app(manager: PodiumManager, args: argparse.Namespace) -> int:
     scene = manager.scenes.get_scene_by_name(args.scene)
-    manager.scenes.remove_application(scene.id, args.name)
+    uninstall_now = getattr(args, "uninstall_now", False)
+    manager.remove_application(scene.id, args.name, uninstall_now=uninstall_now)
     if args.json:
         _print_json({"scene": args.scene, "removed": args.name})
     else:
-        print(f"Removed app '{args.name}' from scene '{args.scene}'")
+        action = "Removed and uninstalled" if uninstall_now else "Removed"
+        print(f"{action} app '{args.name}' from scene '{args.scene}'")
     return 0
 
 
@@ -426,12 +430,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--source", choices=["apt", "flatpak", "snap", "appimage"], help="Install source"
     )
+    p.add_argument(
+        "--install-now",
+        action="store_true",
+        dest="install_now",
+        help="Install immediately if scene is running",
+    )
 
     p = scene_sub.add_parser(
         "remove-app", help="Remove an application from a scene", parents=[global_opts]
     )
     p.add_argument("scene", help="Scene name")
     p.add_argument("--name", required=True, help="Application name")
+    p.add_argument(
+        "--uninstall-now",
+        action="store_true",
+        dest="uninstall_now",
+        help="Uninstall immediately if scene is running",
+    )
 
     p = scene_sub.add_parser(
         "enable-app", help="Enable autolaunch for an app", parents=[global_opts]

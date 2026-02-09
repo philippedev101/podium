@@ -179,9 +179,18 @@ class SceneManager:
     # --- Application management ---
 
     def add_application(
-        self, scene_id: str, app_id: str, source: AppSource = AppSource.APT, autolaunch: bool = True
+        self,
+        scene_id: str,
+        app_id: str,
+        source: AppSource = AppSource.APT,
+        autolaunch: bool = True,
+        install_now: bool = False,
     ) -> None:
-        """Add an application to a scene."""
+        """Add an application to a scene.
+
+        If install_now is True and the scene is RUNNING, install the package
+        inside the container on-the-fly. On failure, reverts config changes.
+        """
         scene = self.get_scene(scene_id)
         for app in scene.applications:
             if app.id == app_id:
@@ -198,10 +207,37 @@ class SceneManager:
         self._state.write_scene(scene)
         log.info("Added app '%s' to scene '%s'", app_id, scene.name)
 
-    def remove_application(self, scene_id: str, app_id: str) -> None:
-        """Remove an application from a scene."""
+        # On-the-fly installation in running container
+        if install_now and scene.state == SceneState.RUNNING:
+            try:
+                self._engine.install_package(scene.name, app_id, source=source.value)
+                self._engine.export_application(scene.name, app_id)
+                log.info("Installed app '%s' on-the-fly in '%s'", app_id, scene.name)
+            except Exception as e:
+                # Revert config changes on failure
+                log.error("On-the-fly install of '%s' failed, reverting: %s", app_id, e)
+                scene.applications = [a for a in scene.applications if a.id != app_id]
+                if app_id in scene.additional_packages:
+                    scene.additional_packages.remove(app_id)
+                self._state.write_scene(scene)
+                raise
+
+    def remove_application(self, scene_id: str, app_id: str, uninstall_now: bool = False) -> None:
+        """Remove an application from a scene.
+
+        If uninstall_now is True and the scene is RUNNING, remove the package
+        from the running container and unexport the launcher.
+        """
         scene = self.get_scene(scene_id)
         original_len = len(scene.applications)
+
+        # Find the app's source before removing
+        removed_source = AppSource.APT
+        for app in scene.applications:
+            if app.id == app_id:
+                removed_source = app.source
+                break
+
         scene.applications = [a for a in scene.applications if a.id != app_id]
 
         if len(scene.applications) == original_len:
@@ -214,6 +250,15 @@ class SceneManager:
         scene.has_pending_changes = True
         self._state.write_scene(scene)
         log.info("Removed app '%s' from scene '%s'", app_id, scene.name)
+
+        # On-the-fly removal in running container
+        if uninstall_now and scene.state == SceneState.RUNNING:
+            try:
+                self._engine.unexport_application(scene.name, app_id)
+                self._engine.remove_package(scene.name, app_id, source=removed_source.value)
+                log.info("Uninstalled app '%s' on-the-fly from '%s'", app_id, scene.name)
+            except Exception as e:
+                log.warning("On-the-fly removal of '%s' failed: %s", app_id, e)
 
     def toggle_autolaunch(self, scene_id: str, app_id: str) -> bool:
         """Toggle autolaunch for an app. Returns the new autolaunch value."""

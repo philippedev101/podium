@@ -5,6 +5,7 @@ import threading
 from collections.abc import Callable
 from enum import Enum
 
+from core.config_watcher import ConfigWatcher
 from core.container_engine import ContainerEngine, run_in_thread
 from core.exceptions import (
     ContainerAlreadyRunning,
@@ -56,6 +57,11 @@ class PodiumManager:
         self._play_manager = PlayManager(self._state_manager)
         self._scene_manager = SceneManager(self._state_manager, self._container_engine)
 
+        self._config_watcher = ConfigWatcher(
+            config_dir=self._state_manager.config_dir,
+            callback=self._on_config_file_changed,
+        )
+
         self._subscribers: dict[EventType, list[Callable]] = {}
         self._lock = threading.Lock()
 
@@ -74,6 +80,10 @@ class PodiumManager:
     @property
     def engine(self) -> ContainerEngine:
         return self._container_engine
+
+    @property
+    def watcher(self) -> ConfigWatcher:
+        return self._config_watcher
 
     # --- Event bus ---
 
@@ -133,7 +143,47 @@ class PodiumManager:
         # Load scenes
         self._scene_manager.load_all_scenes()
         self.emit(EventType.SCENES_CHANGED)
+
+        # Start file watcher
+        self._config_watcher.start()
         log.info("Startup complete")
+
+    def shutdown(self) -> None:
+        """Shut down the system: stop watcher and clean up resources."""
+        self._config_watcher.stop()
+        log.info("Shutdown complete")
+
+    def _on_config_file_changed(self, scene_name: str) -> None:
+        """Handle a config file change detected by the watcher."""
+        try:
+            scene = self._scene_manager.get_scene_by_name(scene_name)
+        except PodiumError:
+            # Scene may have been deleted or not yet loaded
+            log.debug("Changed file for unknown scene '%s', reloading all", scene_name)
+            self._scene_manager.load_all_scenes()
+            self.emit(EventType.SCENES_CHANGED)
+            return
+
+        # Reconcile and check for changes
+        loaded = self._state_manager.read_scene(scene_name)
+        changed = self._state_manager.reconcile_scene(loaded)
+        if changed:
+            self._state_manager.write_scene(loaded)
+            # Update in-memory cache
+            scene.applications = loaded.applications
+            scene.additional_packages = loaded.additional_packages
+            scene.image = loaded.image
+            scene.init_hooks = loaded.init_hooks
+            scene.volumes = loaded.volumes
+            scene.environment_variables = loaded.environment_variables
+
+            if scene.state == SceneState.RUNNING:
+                with contextlib.suppress(Exception):
+                    self._scene_manager.transition_state(scene.id, SceneState.UPDATING)
+                self.emit(EventType.SCENE_STATE_CHANGED, scene=scene)
+
+            self.emit(EventType.SCENE_UPDATED, scene=scene)
+            log.info("Reconciled changes for scene '%s'", scene_name)
 
     # --- Scene workflows ---
 
@@ -150,9 +200,12 @@ class PodiumManager:
             self._scene_manager.transition_state(scene_id, SceneState.STARTING)
             self.emit(EventType.SCENE_STATE_CHANGED, scene=scene)
 
-            # Ensure container exists
-            if not self._container_engine.container_exists(scene.name):
-                ini_path = self._state_manager.get_scene_ini_path(scene.name)
+            # Ensure container exists (or rebuild if pending changes)
+            ini_path = self._state_manager.get_scene_ini_path(scene.name)
+            if scene.has_pending_changes and self._container_engine.container_exists(scene.name):
+                log.info("Scene '%s' has pending changes, rebuilding container", scene.name)
+                self._container_engine.replace_containers_from_config(ini_path)
+            elif not self._container_engine.container_exists(scene.name):
                 self._container_engine.create_containers_from_config(ini_path)
 
             # Start the container (ignore if already running)
@@ -266,6 +319,28 @@ class PodiumManager:
         self.emit(EventType.SCENE_CREATED, scene=scene)
         self.emit(EventType.SCENES_CHANGED)
         return scene
+
+    def add_application(
+        self,
+        scene_id: str,
+        app_id: str,
+        source: str = "apt",
+        autolaunch: bool = True,
+        install_now: bool = False,
+    ) -> None:
+        """Add an application to a scene, optionally installing on-the-fly."""
+        from core.models import AppSource
+
+        app_source = AppSource(source)
+        self._scene_manager.add_application(
+            scene_id, app_id, source=app_source, autolaunch=autolaunch, install_now=install_now
+        )
+        self.emit(EventType.SCENE_UPDATED, scene=self._scene_manager.get_scene(scene_id))
+
+    def remove_application(self, scene_id: str, app_id: str, uninstall_now: bool = False) -> None:
+        """Remove an application from a scene, optionally uninstalling on-the-fly."""
+        self._scene_manager.remove_application(scene_id, app_id, uninstall_now=uninstall_now)
+        self.emit(EventType.SCENE_UPDATED, scene=self._scene_manager.get_scene(scene_id))
 
     def export_scene(self, scene_id: str, output_path: str) -> str:
         """Export a scene to a portable YAML file. Returns the output path."""

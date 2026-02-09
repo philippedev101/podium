@@ -35,6 +35,10 @@ class StateManager:
         self._plays_dir = os.path.join(self._config_dir, "plays")
         self._ensure_dirs()
 
+    @property
+    def config_dir(self) -> str:
+        return self._config_dir
+
     def _ensure_dirs(self) -> None:
         for d in (self._scenes_dir, self._metadata_dir, self._plays_dir):
             os.makedirs(d, exist_ok=True)

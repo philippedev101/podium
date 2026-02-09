@@ -1,6 +1,8 @@
-"""Tests for core.podium_manager — event bus, launch/stop, startup."""
+"""Tests for core.podium_manager — event bus, launch/stop, startup, watcher integration."""
 
+import os
 import threading
+import time
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -219,6 +221,27 @@ class TestLaunchScene:
             mock_manager.launch_scene(scene.id)
         assert len(error_events) == 1
 
+    def test_launch_with_pending_changes_replaces_container(self, mock_manager):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("launch-replace")
+        mock_manager.scenes.add_application(scene.id, "vim")
+        assert scene.has_pending_changes is True
+        mock_manager.engine.container_exists.return_value = True
+        mock_manager.engine.replace_containers_from_config = MagicMock()
+        mock_manager.launch_scene(scene.id)
+        mock_manager.engine.replace_containers_from_config.assert_called_once()
+        assert scene.has_pending_changes is False
+
+    def test_launch_without_pending_changes_no_replace(self, mock_manager):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("launch-no-replace")
+        assert scene.has_pending_changes is False
+        mock_manager.engine.container_exists.return_value = True
+        mock_manager.engine.replace_containers_from_config = MagicMock()
+        mock_manager.launch_scene(scene.id)
+        mock_manager.engine.replace_containers_from_config.assert_not_called()
+        mock_manager.engine.create_containers_from_config.assert_not_called()
+
 
 # --- Stop scene ---
 
@@ -330,3 +353,70 @@ class TestSceneWrappers:
         mock_manager.clone_scene(source.id, "clone")
         assert "created" in events
         assert "changed" in events
+
+
+# --- Application convenience wrappers ---
+
+
+class TestAppWrappers:
+    def test_add_application_emits_event(self, mock_manager):
+        scene = mock_manager.create_scene("app-wrapper-add")
+        events = []
+        mock_manager.subscribe(EventType.SCENE_UPDATED, lambda e, **kw: events.append("updated"))
+        mock_manager.add_application(scene.id, "vim")
+        assert "updated" in events
+        assert len(scene.applications) == 1
+
+    def test_remove_application_emits_event(self, mock_manager):
+        scene = mock_manager.create_scene("app-wrapper-rm")
+        mock_manager.add_application(scene.id, "vim")
+        events = []
+        mock_manager.subscribe(EventType.SCENE_UPDATED, lambda e, **kw: events.append("updated"))
+        mock_manager.remove_application(scene.id, "vim")
+        assert "updated" in events
+        assert len(scene.applications) == 0
+
+
+# --- Config watcher integration ---
+
+
+class TestConfigWatcherIntegration:
+    def test_startup_starts_watcher(self, mock_manager):
+        mock_manager.startup()
+        assert mock_manager.watcher.is_running is True
+        mock_manager.shutdown()
+        assert mock_manager.watcher.is_running is False
+
+    def test_shutdown_stops_watcher(self, mock_manager):
+        mock_manager.startup()
+        mock_manager.shutdown()
+        assert mock_manager.watcher.is_running is False
+
+    def test_config_change_triggers_reconciliation(self, mock_manager, tmp_config_dir):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("watcher-test")
+        mock_manager.scenes.add_application(scene.id, "vim")
+
+        # Reduce poll interval for testing
+        mock_manager.watcher._poll_interval = 0.05
+        mock_manager.watcher.stop()
+        mock_manager.watcher.start()
+
+        events = []
+        mock_manager.subscribe(EventType.SCENE_UPDATED, lambda e, **kw: events.append("updated"))
+
+        # Manually edit the INI file to add a package
+        ini_path = os.path.join(tmp_config_dir, "scenes", "watcher-test.ini")
+        time.sleep(0.15)
+        with open(ini_path) as f:
+            content = f.read()
+        content = content.replace("additional_packages = vim", "additional_packages = vim git")
+        with open(ini_path, "w") as f:
+            f.write(content)
+
+        # Wait for the watcher to detect and process
+        time.sleep(0.3)
+        mock_manager.shutdown()
+
+        # The scene should have been reconciled
+        assert len(events) > 0

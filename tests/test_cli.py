@@ -113,6 +113,18 @@ class TestBuildParser:
         with pytest.raises(SystemExit):
             parser.parse_args(["play", "list", "-v", "-q"])
 
+    def test_parse_add_app_install_now(self):
+        parser = build_parser()
+        args = parser.parse_args(["scene", "add-app", "my-scene", "--name", "git", "--install-now"])
+        assert args.install_now is True
+
+    def test_parse_remove_app_uninstall_now(self):
+        parser = build_parser()
+        args = parser.parse_args(
+            ["scene", "remove-app", "my-scene", "--name", "vim", "--uninstall-now"]
+        )
+        assert args.uninstall_now is True
+
 
 # --- Play commands ---
 
@@ -292,24 +304,38 @@ class TestSceneStatus:
 
 class TestSceneAddApp:
     def test_success(self, mock_mgr, capsys):
-        args = make_args(scene="my-scene", name="git", source=None)
+        args = make_args(scene="my-scene", name="git", source=None, install_now=False)
         result = cmd_scene_add_app(mock_mgr, args)
         assert result == 0
-        mock_mgr.scenes.add_application.assert_called_once()
+        mock_mgr.add_application.assert_called_once()
 
     def test_with_source(self, mock_mgr, capsys):
-        args = make_args(scene="my-scene", name="firefox", source="flatpak")
+        args = make_args(scene="my-scene", name="firefox", source="flatpak", install_now=False)
         cmd_scene_add_app(mock_mgr, args)
-        call_args = mock_mgr.scenes.add_application.call_args
-        assert call_args[1]["source"] == AppSource.FLATPAK
+        call_args = mock_mgr.add_application.call_args
+        assert call_args[1]["source"] == "flatpak"
+
+    def test_install_now(self, mock_mgr, capsys):
+        args = make_args(scene="my-scene", name="git", source=None, install_now=True)
+        cmd_scene_add_app(mock_mgr, args)
+        call_args = mock_mgr.add_application.call_args
+        assert call_args[1]["install_now"] is True
+        assert "installed" in capsys.readouterr().out.lower()
 
 
 class TestSceneRemoveApp:
     def test_success(self, mock_mgr, capsys):
-        args = make_args(scene="my-scene", name="vim")
+        args = make_args(scene="my-scene", name="vim", uninstall_now=False)
         result = cmd_scene_remove_app(mock_mgr, args)
         assert result == 0
-        mock_mgr.scenes.remove_application.assert_called_once()
+        mock_mgr.remove_application.assert_called_once()
+
+    def test_uninstall_now(self, mock_mgr, capsys):
+        args = make_args(scene="my-scene", name="vim", uninstall_now=True)
+        cmd_scene_remove_app(mock_mgr, args)
+        call_args = mock_mgr.remove_application.call_args
+        assert call_args[1]["uninstall_now"] is True
+        assert "uninstalled" in capsys.readouterr().out.lower()
 
 
 class TestSceneEnableApp:

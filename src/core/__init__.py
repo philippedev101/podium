@@ -1,5 +1,6 @@
 """Podium Core Library — public API."""
 
+from core.config_watcher import ConfigWatcher
 from core.container_engine import ContainerEngine
 from core.exceptions import (
     ApplicationLaunchFailed,
@@ -40,6 +41,7 @@ __all__ = [
     "AppSource",
     "Application",
     "ApplicationLaunchFailed",
+    "ConfigWatcher",
     "ConfigurationFileError",
     "ContainerAlreadyRunning",
     "ContainerAlreadyStopped",

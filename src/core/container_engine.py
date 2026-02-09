@@ -304,6 +304,51 @@ class ContainerEngine:
         output = result.stdout + result.stderr
         return result.returncode, output
 
+    def install_package(self, container_name: str, package_name: str, source: str = "apt") -> None:
+        """Install a package inside a running container via distrobox-enter.
+
+        Raises PackageInstallationFailed on non-zero exit code.
+        """
+        from core.exceptions import PackageInstallationFailed
+
+        if source == "apt":
+            cmd = f"sudo apt-get update -qq && sudo apt-get install -y {package_name}"
+        elif source == "flatpak":
+            cmd = f"flatpak install -y flathub {package_name}"
+        else:
+            cmd = f"sudo apt-get install -y {package_name}"
+
+        exit_code, output = self.exec_in_distrobox(container_name, cmd)
+        if exit_code != 0:
+            raise PackageInstallationFailed(
+                f"Failed to install '{package_name}' in '{container_name}': {output}"
+            )
+        log.info("Installed package '%s' in container '%s'", package_name, container_name)
+
+    def remove_package(self, container_name: str, package_name: str, source: str = "apt") -> None:
+        """Remove a package from a running container via distrobox-enter."""
+        if source == "apt":
+            cmd = f"sudo apt-get remove -y {package_name}"
+        elif source == "flatpak":
+            cmd = f"flatpak uninstall -y {package_name}"
+        else:
+            cmd = f"sudo apt-get remove -y {package_name}"
+
+        exit_code, output = self.exec_in_distrobox(container_name, cmd)
+        if exit_code != 0:
+            log.warning("Failed to remove '%s' from '%s': %s", package_name, container_name, output)
+        else:
+            log.info("Removed package '%s' from container '%s'", package_name, container_name)
+
+    def replace_containers_from_config(self, ini_path: str) -> None:
+        """Run distrobox-assemble with --replace to rebuild containers from an INI file."""
+        result = self._run_subprocess(
+            ["distrobox-assemble", "create", "--file", ini_path, "--replace"]
+        )
+        if result.returncode != 0:
+            raise ContainerCreationFailed(f"distrobox-assemble --replace failed: {result.stderr}")
+        log.info("Replaced containers from %s", ini_path)
+
     def export_application(self, container_name: str, app_name: str) -> None:
         """Export a .desktop file from a distrobox container to the host."""
         result = self._run_subprocess(

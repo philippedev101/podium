@@ -14,6 +14,7 @@ from core.exceptions import (
     ContainerNotFound,
     DistroboxNotFound,
     IncompatibleDistroboxVersion,
+    PackageInstallationFailed,
     PodiumError,
     PodmanServiceUnavailable,
 )
@@ -372,6 +373,71 @@ class TestCreateContainersFromConfig:
             pytest.raises(ContainerCreationFailed),
         ):
             engine.create_containers_from_config("/bad.ini")
+
+
+# --- Install / remove package ---
+
+
+class TestInstallPackage:
+    def test_apt_success(self, engine):
+        with patch.object(engine, "exec_in_distrobox", return_value=(0, "ok")):
+            engine.install_package("my-container", "vim", source="apt")
+
+    def test_apt_failure(self, engine):
+        with (
+            patch.object(engine, "exec_in_distrobox", return_value=(1, "E: Not found")),
+            pytest.raises(PackageInstallationFailed),
+        ):
+            engine.install_package("my-container", "badpkg", source="apt")
+
+    def test_flatpak_source(self, engine):
+        with patch.object(engine, "exec_in_distrobox", return_value=(0, "ok")) as mock:
+            engine.install_package("my-container", "org.gimp.GIMP", source="flatpak")
+        cmd = mock.call_args[0][1]
+        assert "flatpak install" in cmd
+
+    def test_default_source(self, engine):
+        with patch.object(engine, "exec_in_distrobox", return_value=(0, "ok")) as mock:
+            engine.install_package("my-container", "vim", source="snap")
+        cmd = mock.call_args[0][1]
+        assert "apt-get install" in cmd
+
+
+class TestRemovePackage:
+    def test_apt_success(self, engine):
+        with patch.object(engine, "exec_in_distrobox", return_value=(0, "ok")):
+            engine.remove_package("my-container", "vim", source="apt")
+
+    def test_apt_failure_logs_warning(self, engine):
+        with patch.object(engine, "exec_in_distrobox", return_value=(1, "error")):
+            # Should not raise, just log warning
+            engine.remove_package("my-container", "vim", source="apt")
+
+    def test_flatpak_source(self, engine):
+        with patch.object(engine, "exec_in_distrobox", return_value=(0, "ok")) as mock:
+            engine.remove_package("my-container", "org.gimp.GIMP", source="flatpak")
+        cmd = mock.call_args[0][1]
+        assert "flatpak uninstall" in cmd
+
+
+class TestReplaceContainersFromConfig:
+    def test_success(self, engine):
+        result = subprocess.CompletedProcess(args=[], returncode=0, stdout="ok", stderr="")
+        with patch.object(engine, "_run_subprocess", return_value=result) as mock:
+            engine.replace_containers_from_config("/path/to/config.ini")
+        cmd = mock.call_args[0][0]
+        assert "--replace" in cmd
+        assert "--file" in cmd
+
+    def test_failure(self, engine):
+        result = subprocess.CompletedProcess(
+            args=[], returncode=1, stdout="", stderr="replace failed"
+        )
+        with (
+            patch.object(engine, "_run_subprocess", return_value=result),
+            pytest.raises(ContainerCreationFailed),
+        ):
+            engine.replace_containers_from_config("/bad.ini")
 
 
 # --- Export / unexport ---

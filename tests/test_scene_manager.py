@@ -304,6 +304,75 @@ class TestAppManagement:
         assert scene.has_pending_changes is True
 
 
+class TestOnTheFlyInstallation:
+    def test_install_now_when_running(self, scene_manager, mock_engine):
+        scene = scene_manager.create_scene("fly-install")
+        scene.state = SceneState.RUNNING
+        mock_engine.install_package.return_value = None
+        mock_engine.export_application.return_value = None
+
+        scene_manager.add_application(scene.id, "git", install_now=True)
+        mock_engine.install_package.assert_called_once_with("fly-install", "git", source="apt")
+        mock_engine.export_application.assert_called_once_with("fly-install", "git")
+
+    def test_install_now_when_stopped_skips_install(self, scene_manager, mock_engine):
+        scene = scene_manager.create_scene("fly-stopped")
+        scene.state = SceneState.STOPPED
+
+        scene_manager.add_application(scene.id, "git", install_now=True)
+        mock_engine.install_package.assert_not_called()
+
+    def test_install_now_failure_reverts_config(self, scene_manager, mock_engine):
+        from core.exceptions import PackageInstallationFailed
+
+        scene = scene_manager.create_scene("fly-fail")
+        scene.state = SceneState.RUNNING
+        mock_engine.install_package.side_effect = PackageInstallationFailed("not found")
+
+        with pytest.raises(PackageInstallationFailed):
+            scene_manager.add_application(scene.id, "badpkg", install_now=True)
+
+        # Config should be reverted
+        assert len(scene.applications) == 0
+        assert "badpkg" not in scene.additional_packages
+
+    def test_install_now_without_flag_skips(self, scene_manager, mock_engine):
+        scene = scene_manager.create_scene("no-fly")
+        scene.state = SceneState.RUNNING
+
+        scene_manager.add_application(scene.id, "git", install_now=False)
+        mock_engine.install_package.assert_not_called()
+
+    def test_uninstall_now_when_running(self, scene_manager, mock_engine):
+        scene = scene_manager.create_scene("fly-remove")
+        scene.state = SceneState.RUNNING
+        scene_manager.add_application(scene.id, "vim")
+        mock_engine.unexport_application.return_value = None
+        mock_engine.remove_package.return_value = None
+
+        scene_manager.remove_application(scene.id, "vim", uninstall_now=True)
+        mock_engine.unexport_application.assert_called_once_with("fly-remove", "vim")
+        mock_engine.remove_package.assert_called_once_with("fly-remove", "vim", source="apt")
+
+    def test_uninstall_now_when_stopped_skips(self, scene_manager, mock_engine):
+        scene = scene_manager.create_scene("fly-rm-stopped")
+        scene_manager.add_application(scene.id, "vim")
+
+        scene_manager.remove_application(scene.id, "vim", uninstall_now=True)
+        mock_engine.unexport_application.assert_not_called()
+        mock_engine.remove_package.assert_not_called()
+
+    def test_uninstall_failure_does_not_raise(self, scene_manager, mock_engine):
+        scene = scene_manager.create_scene("fly-rm-fail")
+        scene.state = SceneState.RUNNING
+        scene_manager.add_application(scene.id, "vim")
+        mock_engine.unexport_application.side_effect = Exception("unexport failed")
+
+        # Should not raise — removal from config still succeeds
+        scene_manager.remove_application(scene.id, "vim", uninstall_now=True)
+        assert len(scene.applications) == 0
+
+
 # --- Export / Import ---
 
 
