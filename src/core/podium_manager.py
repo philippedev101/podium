@@ -2,6 +2,7 @@
 
 import contextlib
 import threading
+import time
 from collections.abc import Callable
 from enum import Enum
 
@@ -212,13 +213,15 @@ class PodiumManager:
             with contextlib.suppress(ContainerAlreadyRunning):
                 self._container_engine.start_container(scene.name)
 
-            # Launch autolaunch apps
+            # Launch autolaunch apps with a small delay between each
             autolaunch = self._scene_manager.get_autolaunch_apps(scene_id)
-            for app in autolaunch:
+            for i, app in enumerate(autolaunch):
                 try:
                     self._container_engine.export_application(scene.name, app.id)
                 except PodiumError as e:
                     log.warning("Failed to export app '%s': %s", app.id, e)
+                if i < len(autolaunch) - 1:
+                    time.sleep(0.15)
 
             # Transition to RUNNING
             self._scene_manager.transition_state(scene_id, SceneState.RUNNING)

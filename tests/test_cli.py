@@ -10,6 +10,7 @@ from cli.main import (
     _format_bytes,
     _print_table,
     build_parser,
+    cmd_logs,
     cmd_play_create,
     cmd_play_delete,
     cmd_play_list,
@@ -813,3 +814,64 @@ class TestParserSceneEnv:
         args = parser.parse_args(["scene", "unset-env", "my-scene", "--key", "FOO"])
         assert args.subcommand == "unset-env"
         assert args.key == "FOO"
+
+
+# --- Logs command ---
+
+
+class TestCmdLogs:
+    def test_shows_log_lines(self, tmp_path, capsys):
+        log_file = tmp_path / "podium" / "podium.log"
+        log_file.parent.mkdir(parents=True)
+        log_file.write_text("line1\nline2\nline3\n")
+        args = make_args(lines=50)
+        with patch.dict("os.environ", {"XDG_CACHE_HOME": str(tmp_path)}):
+            result = cmd_logs(args)
+        assert result == 0
+        output = capsys.readouterr().out
+        assert "line1" in output
+        assert "line3" in output
+
+    def test_limits_lines(self, tmp_path, capsys):
+        log_file = tmp_path / "podium" / "podium.log"
+        log_file.parent.mkdir(parents=True)
+        log_file.write_text("line1\nline2\nline3\nline4\nline5\n")
+        args = make_args(lines=2)
+        with patch.dict("os.environ", {"XDG_CACHE_HOME": str(tmp_path)}):
+            result = cmd_logs(args)
+        assert result == 0
+        output = capsys.readouterr().out
+        assert "line1" not in output
+        assert "line4" in output
+        assert "line5" in output
+
+    def test_no_log_file(self, tmp_path, capsys):
+        args = make_args(lines=50)
+        with patch.dict("os.environ", {"XDG_CACHE_HOME": str(tmp_path)}):
+            result = cmd_logs(args)
+        assert result == 1
+        assert "No log file" in capsys.readouterr().err
+
+    def test_json_output(self, tmp_path, capsys):
+        log_file = tmp_path / "podium" / "podium.log"
+        log_file.parent.mkdir(parents=True)
+        log_file.write_text("test\n")
+        args = make_args(lines=50, json=True)
+        with patch.dict("os.environ", {"XDG_CACHE_HOME": str(tmp_path)}):
+            result = cmd_logs(args)
+        assert result == 0
+        data = json.loads(capsys.readouterr().out)
+        assert "log_path" in data
+
+
+class TestParserLogs:
+    def test_parse_logs(self):
+        parser = build_parser()
+        args = parser.parse_args(["logs"])
+        assert args.command == "logs"
+        assert args.lines == 50
+
+    def test_parse_logs_with_lines(self):
+        parser = build_parser()
+        args = parser.parse_args(["logs", "-n", "100"])
+        assert args.lines == 100

@@ -427,6 +427,29 @@ def cmd_scene_unset_env(manager: PodiumManager, args: argparse.Namespace) -> int
     return 0
 
 
+def cmd_logs(args: argparse.Namespace) -> int:
+    """Show the Podium log file."""
+    log_path = os.path.join(
+        os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")),
+        "podium",
+        "podium.log",
+    )
+    if not os.path.exists(log_path):
+        print("No log file found.", file=sys.stderr)
+        return 1
+
+    if args.json:
+        _print_json({"log_path": log_path})
+        return 0
+
+    lines = getattr(args, "lines", 50)
+    with open(log_path) as f:
+        all_lines = f.readlines()
+    for line in all_lines[-lines:]:
+        print(line, end="")
+    return 0
+
+
 def cmd_scene_export(manager: PodiumManager, args: argparse.Namespace) -> int:
     scene = manager.scenes.get_scene_by_name(args.name)
     output = args.output or f"{scene.name}.podium.yml"
@@ -481,6 +504,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     subparsers = parser.add_subparsers(dest="command")
+
+    # --- logs ---
+    p = subparsers.add_parser("logs", help="Show the Podium log file", parents=[global_opts])
+    p.add_argument(
+        "-n", "--lines", type=int, default=50, help="Number of lines to show (default: 50)"
+    )
 
     # --- play ---
     play_parser = subparsers.add_parser("play", help="Manage plays", parents=[global_opts])
@@ -659,7 +688,11 @@ def main() -> int:
         parser.print_help()
         return 1
 
-    if not args.subcommand:
+    # Handle top-level commands that don't need a manager
+    if args.command == "logs":
+        return cmd_logs(args)
+
+    if not getattr(args, "subcommand", None):
         # Print help for the subcommand group
         parser.parse_args([args.command, "--help"])
         return 1

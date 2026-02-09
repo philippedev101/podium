@@ -37,8 +37,7 @@ subdir('src')
 # The installation path now correctly uses the UUID read from the JSON file.
 gnome_shell_extension_dir = join_paths(get_option('datadir'), 'gnome-shell', 'extensions', extension_uuid)
 
-npm_prog = find_program('npm', required: true)
-npx_prog = find_program('npx', required: true)
+bun_prog = find_program('bun', required: true)
 
 extension_src_dir = join_paths(meson.source_root(), 'extension')
 js_output_dir = join_paths(meson.build_root(), 'extension', 'js')
@@ -56,8 +55,7 @@ typescript_build = custom_target(
   command: [find_program('extension/scripts/build.sh'), js_output_dir, extension_src_dir],
   build_by_default: true,
   env: [
-    'NPM_PATH=' + npm_prog.full_path(),
-    'NPX_PATH=' + npx_prog.full_path(),
+    'BUN_PATH=' + bun_prog.full_path(),
   ]
 )
 
