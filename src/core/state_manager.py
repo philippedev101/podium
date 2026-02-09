@@ -5,10 +5,12 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import tempfile
 
 from core.exceptions import ConfigurationFileError, PlayNotFound, SceneNotFound
 from core.log_config import get_logger
+from core.migration import CURRENT_FORMAT_VERSION, migrate_metadata
 from core.models import Application, AppSource, Play, Scene
 
 log = get_logger("state_manager")
@@ -129,6 +131,29 @@ class StateManager:
 
         # Load metadata
         data = self._read_json(meta_path)
+
+        # Migrate if format version is outdated
+        file_version = data.get("format_version", "1.0")
+        if file_version != CURRENT_FORMAT_VERSION:
+            backup_path = meta_path + ".bak"
+            try:
+                shutil.copy2(meta_path, backup_path)
+                data = migrate_metadata(data)
+                self._write_json(meta_path, data)
+                os.remove(backup_path)
+                log.info(
+                    "Migrated scene '%s' from v%s to v%s",
+                    name,
+                    file_version,
+                    CURRENT_FORMAT_VERSION,
+                )
+            except Exception:
+                # Restore from backup on failure
+                if os.path.exists(backup_path):
+                    shutil.copy2(backup_path, meta_path)
+                    os.remove(backup_path)
+                raise
+
         scene = Scene.from_metadata_dict(data)
 
         # Load INI if present
