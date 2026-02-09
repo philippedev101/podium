@@ -20,6 +20,9 @@ install_data(
     'core/scene_manager.py',
     'core/podium_manager.py',
     'core/dbus_service.py',
+    'core/config_watcher.py',
+    'core/migration.py',
+    'core/py.typed',
   ],
   install_dir: join_paths(python_module_dir, 'core')
 )
