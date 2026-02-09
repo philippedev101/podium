@@ -282,6 +282,7 @@ def cmd_scene_status(manager: PodiumManager, args: argparse.Namespace) -> int:
             "image": scene.image,
             "play": play_name,
             "applications": [a.to_dict() for a in scene.applications],
+            "environment_variables": dict(scene.environment_variables),
         }
         if scene.state.value == "running":
             try:
@@ -310,6 +311,11 @@ def cmd_scene_status(manager: PodiumManager, args: argparse.Namespace) -> int:
         for app in scene.applications:
             auto = "auto" if app.autolaunch else "manual"
             print(f"  - {app.id} ({app.source.value}, {auto})")
+
+    if scene.environment_variables:
+        print(f"\nEnvironment ({len(scene.environment_variables)}):")
+        for key, value in sorted(scene.environment_variables.items()):
+            print(f"  {key}={value}")
 
     if scene.state.value == "running":
         try:
@@ -427,6 +433,16 @@ def cmd_scene_unset_env(manager: PodiumManager, args: argparse.Namespace) -> int
     return 0
 
 
+def cmd_version(args: argparse.Namespace) -> int:
+    """Show Podium version."""
+    version = "0.1.0"
+    if args.json:
+        _print_json({"version": version})
+    else:
+        print(f"podium-cli {version}")
+    return 0
+
+
 def cmd_logs(args: argparse.Namespace) -> int:
     """Show the Podium log file."""
     log_path = os.path.join(
@@ -504,6 +520,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     subparsers = parser.add_subparsers(dest="command")
+
+    # --- version ---
+    subparsers.add_parser("version", help="Show version information", parents=[global_opts])
 
     # --- logs ---
     p = subparsers.add_parser("logs", help="Show the Podium log file", parents=[global_opts])
@@ -689,6 +708,8 @@ def main() -> int:
         return 1
 
     # Handle top-level commands that don't need a manager
+    if args.command == "version":
+        return cmd_version(args)
     if args.command == "logs":
         return cmd_logs(args)
 
