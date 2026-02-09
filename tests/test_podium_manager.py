@@ -456,6 +456,148 @@ class TestAppWrappers:
 # --- Config watcher integration ---
 
 
+# --- Reorder plays wrapper ---
+
+
+class TestReorderPlaysWrapper:
+    def test_reorder_emits_plays_changed(self, mock_manager):
+        mock_manager.create_play("alpha")
+        mock_manager.create_play("beta")
+        events = []
+        mock_manager.subscribe(EventType.PLAYS_CHANGED, lambda e, **kw: events.append("changed"))
+        mock_manager.reorder_plays(["beta", "alpha"])
+        assert "changed" in events
+
+
+# --- Export/Import wrappers ---
+
+
+class TestExportImportWrappers:
+    def test_export_scene(self, mock_manager, tmp_path):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("export-test")
+        out_path = str(tmp_path / "export.yml")
+        result = mock_manager.export_scene(scene.id, out_path)
+        assert result == out_path
+
+    def test_import_scene(self, mock_manager, tmp_path):
+        import yaml
+
+        mock_manager.startup()
+
+        # Create a valid export file
+        export_doc = {
+            "podium_export_version": "1.0",
+            "exported_by": "test",
+            "scene_metadata": {
+                "name": "imported",
+                "icon": "application-x-executable",
+                "applications": [],
+                "environment_variables": {},
+                "workspace": {"mode": "dynamic-new"},
+            },
+            "container_definition": {"image": "ubuntu:24.04"},
+        }
+        yml_path = tmp_path / "import.yml"
+        yml_path.write_text(yaml.dump(export_doc))
+
+        events = []
+        mock_manager.subscribe(EventType.SCENE_CREATED, lambda e, **kw: events.append("created"))
+        mock_manager.subscribe(EventType.SCENES_CHANGED, lambda e, **kw: events.append("changed"))
+        scene = mock_manager.import_scene(str(yml_path))
+        assert scene.name == "imported"
+        assert "created" in events
+        assert "changed" in events
+
+
+# --- Async wrappers ---
+
+
+class TestAsyncWrappers:
+    def test_launch_scene_async(self, mock_manager):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("async-launch")
+        thread = mock_manager.launch_scene_async(scene.id)
+        thread.join(timeout=5)
+        assert scene.state == SceneState.RUNNING
+
+    def test_stop_scene_async(self, mock_manager):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("async-stop")
+        mock_manager.launch_scene(scene.id)
+        thread = mock_manager.stop_scene_async(scene.id)
+        thread.join(timeout=5)
+        assert scene.state == SceneState.STOPPED
+
+
+# --- Config watcher with unknown scene ---
+
+
+class TestConfigWatcherUnknownScene:
+    def test_unknown_scene_reloads_all(self, mock_manager, tmp_config_dir):
+        mock_manager.startup()
+        events = []
+        mock_manager.subscribe(EventType.SCENES_CHANGED, lambda e, **kw: events.append("changed"))
+
+        # Trigger callback with a scene name that doesn't exist
+        initial_count = len(events)
+        mock_manager._on_config_file_changed("nonexistent-scene")
+        assert len(events) > initial_count
+
+    def test_running_scene_config_change_to_updating(self, mock_manager, tmp_config_dir):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("update-test")
+        mock_manager.launch_scene(scene.id)
+        assert scene.state == SceneState.RUNNING
+
+        events = []
+        mock_manager.subscribe(
+            EventType.SCENE_STATE_CHANGED, lambda e, **kw: events.append(kw["scene"].state)
+        )
+
+        # Manually edit the INI to add a NEW package (git) that is not in scene.applications
+        # This makes reconcile_scene detect a change (ini has git, metadata doesn't)
+        ini_path = os.path.join(tmp_config_dir, "scenes", "update-test.ini")
+        with open(ini_path) as f:
+            content = f.read()
+        # Replace "additional_packages = " with "additional_packages = git"
+        # ConfigParser may use "additional_packages =" or "additional_packages = "
+        if "additional_packages = " in content:
+            content = content.replace("additional_packages = ", "additional_packages = git")
+        elif "additional_packages =" in content:
+            content = content.replace("additional_packages =", "additional_packages = git")
+        else:
+            # Just append the package line in the right section
+            content = content.rstrip() + "\nadditional_packages = git\n"
+        with open(ini_path, "w") as f:
+            f.write(content)
+
+        mock_manager._on_config_file_changed("update-test")
+        assert SceneState.UPDATING in events
+
+
+# --- Launch scene export warning ---
+
+
+class TestLaunchSceneExportWarning:
+    def test_export_failure_logs_warning(self, mock_manager):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("export-warn")
+        mock_manager.scenes.add_application(scene.id, "vim", autolaunch=True)
+        mock_manager.engine.export_application.side_effect = PodiumError("export failed")
+        # Should not raise — warning is logged
+        mock_manager.launch_scene(scene.id)
+        assert scene.state == SceneState.RUNNING
+
+    def test_launch_sleeps_between_apps(self, mock_manager):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("sleep-test")
+        mock_manager.scenes.add_application(scene.id, "vim", autolaunch=True)
+        mock_manager.scenes.add_application(scene.id, "git", autolaunch=True)
+        mock_manager.launch_scene(scene.id)
+        assert mock_manager.engine.export_application.call_count == 2
+
+
 class TestConfigWatcherIntegration:
     def test_startup_starts_watcher(self, mock_manager):
         mock_manager.startup()

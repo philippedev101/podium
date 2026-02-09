@@ -34,6 +34,41 @@ class TestLoadAllScenes:
         scene_manager.load_all_scenes()
         assert scene_manager.list_scenes() == []
 
+    def test_reconcile_writes_on_change(self, scene_manager, state_manager, mock_engine):
+        """When reconciliation detects changes, write_scene is called."""
+        scene = Scene(
+            name="recon-load",
+            image="ubuntu:24.04",
+            applications=[],
+            additional_packages=["vim"],  # in INI but not in metadata apps
+        )
+        state_manager.write_scene(scene)
+
+        scene_manager.load_all_scenes()
+        loaded = scene_manager.list_scenes()
+        assert len(loaded) == 1
+        # vim should have been reconciled into applications
+        app_ids = {a.id for a in loaded[0].applications}
+        assert "vim" in app_ids
+
+    def test_load_error_skips_scene(self, scene_manager, state_manager, mock_engine):
+        """A scene that fails to load is skipped, not crashing the whole load."""
+
+        # Create a valid scene
+        scene = Scene(name="good-scene", image="ubuntu:24.04")
+        state_manager.write_scene(scene)
+
+        # Create a corrupt metadata file
+        meta_path = state_manager._scene_metadata_path("bad-scene")
+        with open(meta_path, "w") as f:
+            f.write("{invalid json")
+
+        scene_manager.load_all_scenes()
+        loaded = scene_manager.list_scenes()
+        # Only the good scene should be loaded
+        assert len(loaded) == 1
+        assert loaded[0].name == "good-scene"
+
 
 class TestSyncRuntimeState:
     def test_running_container(self, scene_manager, mock_engine):
@@ -576,3 +611,54 @@ class TestImportScene:
         yml = self._write_export(tmp_path / "play.yml")
         imported = scene_manager.import_scene(str(yml), play_id="my-play-id")
         assert imported.play_id == "my-play-id"
+
+    def test_imports_with_volumes(self, scene_manager, tmp_path):
+        yml = self._write_export(
+            tmp_path / "vols.yml",
+            container={
+                "image": "ubuntu:24.04",
+                "volumes": "/home:/home\n/tmp:/tmp",
+            },
+        )
+        imported = scene_manager.import_scene(str(yml))
+        assert "/home:/home" in imported.volumes
+        assert "/tmp:/tmp" in imported.volumes
+
+    def test_imports_empty_name_raises(self, scene_manager, tmp_path):
+        yml = self._write_export(
+            tmp_path / "empty.yml",
+            meta={
+                "name": "",
+                "applications": [],
+                "environment_variables": {},
+                "workspace": {"mode": "dynamic-new"},
+            },
+        )
+        with pytest.raises(ConfigurationFileError, match="scene name is empty"):
+            scene_manager.import_scene(str(yml))
+
+    def test_missing_metadata_section_raises(self, scene_manager, tmp_path):
+        """Import file without scene_metadata dict raises error."""
+        yml = tmp_path / "no_meta.yml"
+        doc = {
+            "podium_export_version": "1.0",
+            "exported_by": "test",
+            "scene_metadata": "not a dict",
+            "container_definition": {"image": "ubuntu:24.04"},
+        }
+        yml.write_text(yaml.dump(doc))
+        with pytest.raises(ConfigurationFileError, match="missing scene_metadata"):
+            scene_manager.import_scene(str(yml))
+
+    def test_missing_container_definition_raises(self, scene_manager, tmp_path):
+        """Import file without container_definition dict raises error."""
+        yml = tmp_path / "no_container.yml"
+        doc = {
+            "podium_export_version": "1.0",
+            "exported_by": "test",
+            "scene_metadata": {"name": "test", "applications": [], "environment_variables": {}},
+            "container_definition": None,
+        }
+        yml.write_text(yaml.dump(doc))
+        with pytest.raises(ConfigurationFileError, match="missing scene_metadata"):
+            scene_manager.import_scene(str(yml))

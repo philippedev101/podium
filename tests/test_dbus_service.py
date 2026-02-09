@@ -255,6 +255,84 @@ class TestSignalEmission:
 # --- Event subscriptions wired ---
 
 
+class TestUnregister:
+    def test_unregister_with_connection(self, service):
+        conn = service._connection
+        service.unregister()
+        conn.unregister_object.assert_called_once()
+        assert service._registration_id == 0
+
+    def test_unregister_without_connection(self, mock_manager):
+        with patch.dict(
+            sys.modules,
+            {
+                "gi": gi_mock,
+                "gi.repository": MagicMock(Gio=gio_mock, GLib=glib_mock),
+            },
+        ):
+            import importlib
+
+            import core.dbus_service as dbus_mod
+
+            importlib.reload(dbus_mod)
+            svc = dbus_mod.DbusService(mock_manager, version="0.1.0")
+            # Don't register — _connection is None
+            svc.unregister()  # should not crash
+
+
+class TestLaunchStopExceptions:
+    def test_launch_exception_returns_false(self, service, invocation, parameters, mock_manager):
+        mock_manager.scenes.get_scene.side_effect = RuntimeError("boom")
+        parameters.unpack.return_value = ("s1",)
+        service._on_method_call(None, None, None, None, "LaunchScene", parameters, invocation)
+        result = invocation.return_value.call_args[0][0]
+        assert result.value == (False,)
+
+    def test_stop_exception_returns_false(self, service, invocation, parameters, mock_manager):
+        mock_manager.scenes.get_scene.side_effect = RuntimeError("boom")
+        parameters.unpack.return_value = ("s1",)
+        service._on_method_call(None, None, None, None, "StopScene", parameters, invocation)
+        result = invocation.return_value.call_args[0][0]
+        assert result.value == (False,)
+
+    def test_switch_exception_returns_false(self, service, invocation, parameters, mock_manager):
+        mock_manager.scenes.get_scene.side_effect = RuntimeError("boom")
+        parameters.unpack.return_value = ("s1",)
+        service._on_method_call(None, None, None, None, "SwitchToScene", parameters, invocation)
+        result = invocation.return_value.call_args[0][0]
+        assert result.value == (False,)
+
+
+class TestSceneToVariantErrorMessage:
+    def test_error_message_included(self, service):
+        scene = Scene(
+            id="s1",
+            name="err",
+            play_id="p1",
+            state=SceneState.ERROR,
+            error_message="container died",
+        )
+        variant = service._scene_to_variant(scene)
+        assert "error_message" in variant
+
+    def test_no_error_message_omitted(self, service):
+        scene = Scene(id="s1", name="ok", play_id="p1", state=SceneState.STOPPED)
+        variant = service._scene_to_variant(scene)
+        assert "error_message" not in variant
+
+
+class TestEmitSignalEdgeCases:
+    def test_no_connection_noop(self, service):
+        service._connection = None
+        # Should not crash
+        service._emit_signal("PlaysChanged", None)
+
+    def test_emit_signal_exception_suppressed(self, service):
+        service._connection.emit_signal.side_effect = RuntimeError("bus error")
+        # Should not crash — error is logged and suppressed
+        service._emit_signal("PlaysChanged", None)
+
+
 class TestEventSubscriptions:
     def test_subscribes_to_events(self, mock_manager, service):
         subscribe_calls = [c[0][0] for c in mock_manager.subscribe.call_args_list]

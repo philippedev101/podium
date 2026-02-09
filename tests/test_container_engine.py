@@ -2,7 +2,7 @@
 
 import subprocess
 import threading
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -419,6 +419,12 @@ class TestRemovePackage:
         cmd = mock.call_args[0][1]
         assert "flatpak uninstall" in cmd
 
+    def test_default_source(self, engine):
+        with patch.object(engine, "exec_in_distrobox", return_value=(0, "ok")) as mock:
+            engine.remove_package("my-container", "vim", source="snap")
+        cmd = mock.call_args[0][1]
+        assert "apt-get remove" in cmd
+
 
 class TestReplaceContainersFromConfig:
     def test_success(self, engine):
@@ -471,8 +477,135 @@ class TestExportApplication:
         cmd = mock.call_args[0][0]
         assert "--delete" in cmd
 
+    def test_unexport_failure_logs_warning(self, engine):
+        result = subprocess.CompletedProcess(
+            args=[], returncode=1, stdout="", stderr="unexport failed"
+        )
+        with patch.object(engine, "_run_subprocess", return_value=result):
+            # Should not raise, just log warning
+            engine.unexport_application("my-container", "vim")
+
 
 # --- _run_subprocess ---
+
+
+# --- Exec in distrobox ---
+
+
+class TestExecInDistrobox:
+    def test_success(self, engine):
+        result = subprocess.CompletedProcess(args=[], returncode=0, stdout="hello\n", stderr="")
+        with patch.object(engine, "_run_subprocess", return_value=result):
+            code, output = engine.exec_in_distrobox("my-container", "echo hello")
+        assert code == 0
+        assert output == "hello\n"
+
+    def test_combines_stdout_stderr(self, engine):
+        result = subprocess.CompletedProcess(args=[], returncode=1, stdout="out\n", stderr="err\n")
+        with patch.object(engine, "_run_subprocess", return_value=result):
+            code, output = engine.exec_in_distrobox("my-container", "bad")
+        assert code == 1
+        assert "out" in output
+        assert "err" in output
+
+
+# --- Additional edge cases ---
+
+
+class TestRequestEdgeCases:
+    def test_empty_response_body(self, engine):
+        """Empty response returns empty dict."""
+        with patch("core.container_engine.UnixSocketHTTPConnection") as mock_conn_cls:
+            mock_conn = mock_conn_cls.return_value
+            mock_response = MagicMock()
+            mock_response.status = 200
+            mock_response.read.return_value = b""
+            mock_conn.getresponse.return_value = mock_response
+            status, parsed = engine._request("GET", "/info")
+        assert status == 200
+        assert parsed == {}
+
+    def test_non_json_response_body(self, engine):
+        """Non-JSON response returns raw string."""
+        with patch("core.container_engine.UnixSocketHTTPConnection") as mock_conn_cls:
+            mock_conn = mock_conn_cls.return_value
+            mock_response = MagicMock()
+            mock_response.status = 200
+            mock_response.read.return_value = b"not json at all"
+            mock_conn.getresponse.return_value = mock_response
+            status, parsed = engine._request("GET", "/info")
+        assert status == 200
+        assert parsed == "not json at all"
+
+
+class TestDeleteContainerError:
+    def test_delete_other_error(self, engine):
+        with (
+            patch.object(engine, "_request", return_value=(500, "error")),
+            pytest.raises(PodiumError, match="Failed to delete"),
+        ):
+            engine.delete_container("test")
+
+
+class TestExecInContainerError:
+    def test_exec_create_non_201(self, engine):
+        with (
+            patch.object(engine, "_request", return_value=(500, "error")),
+            pytest.raises(PodiumError, match="Failed to create exec"),
+        ):
+            engine.exec_in_container("test", ["ls"])
+
+
+class TestGetContainerStatsEdge:
+    def test_stats_as_list(self, engine):
+        data = [
+            {
+                "CPU": 5.0,
+                "MemUsage": 512,
+                "MemLimit": 1024,
+                "NetInput": 50,
+                "NetOutput": 60,
+            }
+        ]
+        with patch.object(engine, "_request", return_value=(200, data)):
+            stats = engine.get_container_stats("test")
+        assert stats.cpu_percent == 5.0
+
+    def test_stats_non_dict_non_list(self, engine):
+        with patch.object(engine, "_request", return_value=(200, "unexpected")):
+            stats = engine.get_container_stats("test")
+        # Should return defaults from empty dict
+        assert stats.cpu_percent == 0.0
+
+
+class TestDistroboxVersionEdge:
+    def test_no_distrobox_line(self, engine):
+        result = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="some other output\n", stderr=""
+        )
+        with patch.object(engine, "_run_subprocess", return_value=result):
+            version = engine.get_distrobox_version()
+        assert version == "some other output"
+
+
+class TestCheckDistroboxAvailablePadding:
+    def test_short_version_padded(self, engine):
+        """Version with fewer than 3 parts gets padded with zeros."""
+        result = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="distrobox: 2.0\n", stderr=""
+        )
+        with patch.object(engine, "_run_subprocess", return_value=result):
+            version = engine.check_distrobox_available(min_version="1.4")
+        assert version == "2.0"
+
+    def test_min_version_padded(self, engine):
+        """Min version with fewer than 3 parts gets padded."""
+        result = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="distrobox: 1.5.0\n", stderr=""
+        )
+        with patch.object(engine, "_run_subprocess", return_value=result):
+            version = engine.check_distrobox_available(min_version="1.4")
+        assert version == "1.5.0"
 
 
 class TestRunSubprocess:

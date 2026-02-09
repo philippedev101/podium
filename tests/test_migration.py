@@ -12,6 +12,7 @@ from core.migration import (
     Migration,
     get_migration_chain,
     migrate_metadata,
+    register_migration,
 )
 
 
@@ -108,6 +109,32 @@ class TestGetMigrationChain:
         # No migration from 1.1 to 2.0
         with pytest.raises(ConfigurationFileError, match="stuck at"):
             get_migration_chain("1.0", "2.0")
+
+    def test_circular_migration_detected(self):
+        _register("1.0", "1.1")
+        _register("1.1", "1.0")  # circular!
+        with pytest.raises(ConfigurationFileError, match="Circular migration"):
+            get_migration_chain("1.0", "2.0")
+
+
+class TestRegisterMigrationDecorator:
+    def test_decorator_registers_migration(self):
+        @register_migration("0.8", "0.9", description="test migration")
+        def upgrade(data):
+            data["upgraded"] = True
+            return data
+
+        assert any(m.from_version == "0.8" and m.to_version == "0.9" for m in _MIGRATIONS)
+        # Verify the function still works
+        result = upgrade({"name": "test"})
+        assert result["upgraded"] is True
+
+    def test_decorator_preserves_function(self):
+        @register_migration("0.7", "0.8")
+        def my_func(data):
+            return data
+
+        assert callable(my_func)
 
 
 class TestStateManagerMigration:

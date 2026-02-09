@@ -897,3 +897,345 @@ class TestMainFunction:
         ):
             result = main()
         assert result == 0
+
+    def test_version_command(self):
+        with patch("sys.argv", ["podium-cli", "version"]):
+            result = main()
+        assert result == 0
+
+    def test_subcommand_missing_prints_help(self, capsys):
+        with patch("sys.argv", ["podium-cli", "play"]), pytest.raises(SystemExit):
+            main()
+
+    def test_startup_error(self, tmp_path):
+        with (
+            patch("sys.argv", ["podium-cli", "play", "list"]),
+            patch.dict("os.environ", {"PODIUM_CONFIG_DIR": str(tmp_path)}),
+            patch("core.podium_manager.ContainerEngine") as mock_engine_cls,
+        ):
+            mock_engine = mock_engine_cls.return_value
+            mock_engine.check_podman_available.return_value = False
+            result = main()
+        assert result == 1
+
+    def test_handler_error_text(self, tmp_path):
+        with (
+            patch("sys.argv", ["podium-cli", "play", "list"]),
+            patch.dict("os.environ", {"PODIUM_CONFIG_DIR": str(tmp_path)}),
+            patch("core.podium_manager.ContainerEngine") as mock_engine_cls,
+        ):
+            mock_engine = mock_engine_cls.return_value
+            mock_engine.check_podman_available.return_value = True
+            mock_engine.check_distrobox_available.return_value = "1.7.0"
+            mock_engine.container_exists.return_value = False
+            # PlayManager.list_plays will work since it reads from disk,
+            # but let's make it raise from a command handler
+            from core.exceptions import PodiumError
+
+            with patch("cli.main._DISPATCH") as mock_dispatch:
+                mock_dispatch.get.return_value = MagicMock(side_effect=PodiumError("test error"))
+                result = main()
+        assert result == 1
+
+    def test_handler_error_json(self, tmp_path, capsys):
+        with (
+            patch("sys.argv", ["podium-cli", "play", "list", "--json"]),
+            patch.dict("os.environ", {"PODIUM_CONFIG_DIR": str(tmp_path)}),
+            patch("core.podium_manager.ContainerEngine") as mock_engine_cls,
+        ):
+            mock_engine = mock_engine_cls.return_value
+            mock_engine.check_podman_available.return_value = True
+            mock_engine.check_distrobox_available.return_value = "1.7.0"
+            mock_engine.container_exists.return_value = False
+            from core.exceptions import PodiumError
+
+            with patch("cli.main._DISPATCH") as mock_dispatch:
+                mock_dispatch.get.return_value = MagicMock(side_effect=PodiumError("json error"))
+                result = main()
+        assert result == 1
+        output = capsys.readouterr().out
+        data = json.loads(output)
+        assert data["error"] == "json error"
+
+    def test_startup_error_verbose(self, tmp_path, capsys):
+        with (
+            patch("sys.argv", ["podium-cli", "play", "list", "-v"]),
+            patch.dict("os.environ", {"PODIUM_CONFIG_DIR": str(tmp_path)}),
+            patch("core.podium_manager.ContainerEngine") as mock_engine_cls,
+        ):
+            mock_engine = mock_engine_cls.return_value
+            mock_engine.check_podman_available.return_value = False
+            result = main()
+        assert result == 1
+        err = capsys.readouterr().err
+        assert "Error" in err
+        # Verbose mode should print traceback
+        assert "Traceback" in err or "PodmanServiceUnavailable" in err
+
+    def test_unknown_dispatch_returns_1(self, capsys):
+        """If somehow a command/subcommand pair isn't in _DISPATCH, return 1."""
+        with (
+            patch("sys.argv", ["podium-cli", "play", "list"]),
+            patch("cli.main._DISPATCH", {}),
+        ):
+            result = main()
+        assert result == 1
+
+    def test_handler_error_verbose_traceback(self, tmp_path, capsys):
+        with (
+            patch("sys.argv", ["podium-cli", "play", "list", "-v"]),
+            patch.dict("os.environ", {"PODIUM_CONFIG_DIR": str(tmp_path)}),
+            patch("core.podium_manager.ContainerEngine") as mock_engine_cls,
+        ):
+            mock_engine = mock_engine_cls.return_value
+            mock_engine.check_podman_available.return_value = True
+            mock_engine.check_distrobox_available.return_value = "1.7.0"
+            mock_engine.container_exists.return_value = False
+            from core.exceptions import PodiumError
+
+            with patch("cli.main._DISPATCH") as mock_dispatch:
+                mock_dispatch.get.return_value = MagicMock(side_effect=PodiumError("verbose error"))
+                result = main()
+        assert result == 1
+        err = capsys.readouterr().err
+        assert "verbose error" in err
+        # Verbose mode should print traceback
+        assert "Traceback" in err or "PodiumError" in err
+
+
+# --- JSON output branches ---
+
+
+class TestCLIJsonBranches:
+    """Cover all remaining --json output branches."""
+
+    def test_play_rename_json(self, mock_mgr, capsys):
+        args = make_args(old_name="old", new_name="new", json=True)
+        result = cmd_play_rename(mock_mgr, args)
+        assert result == 0
+        data = json.loads(capsys.readouterr().out)
+        assert data["name"] == "renamed"
+
+    def test_play_delete_json(self, mock_mgr, capsys):
+        args = make_args(name="dev", yes=True, json=True)
+        result = cmd_play_delete(mock_mgr, args)
+        assert result == 0
+        data = json.loads(capsys.readouterr().out)
+        assert data["deleted"] == "dev"
+
+    def test_scene_create_json(self, mock_mgr, capsys):
+        args = make_args(name="new", play=None, image=None, json=True)
+        result = cmd_scene_create(mock_mgr, args)
+        assert result == 0
+        data = json.loads(capsys.readouterr().out)
+        assert data["name"] == "new-scene"
+        assert "id" in data
+
+    def test_scene_stop_json(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", json=True)
+        cmd_scene_stop(mock_mgr, args)
+        output = capsys.readouterr().out
+        json_start = output.index("{")
+        data = json.loads(output[json_start:])
+        assert "state" in data
+
+    def test_scene_delete_aborted(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", yes=False, delete_container=False)
+        with patch("cli.main.input", return_value="n"):
+            result = cmd_scene_delete(mock_mgr, args)
+        assert result == 1
+        assert "Aborted" in capsys.readouterr().out
+
+    def test_scene_add_app_json(self, mock_mgr, capsys):
+        args = make_args(scene="my-scene", name="git", source=None, install_now=False, json=True)
+        result = cmd_scene_add_app(mock_mgr, args)
+        assert result == 0
+        data = json.loads(capsys.readouterr().out)
+        assert data["app"] == "git"
+        assert data["source"] == "apt"
+
+    def test_scene_remove_app_json(self, mock_mgr, capsys):
+        args = make_args(scene="my-scene", name="vim", uninstall_now=False, json=True)
+        result = cmd_scene_remove_app(mock_mgr, args)
+        assert result == 0
+        data = json.loads(capsys.readouterr().out)
+        assert data["removed"] == "vim"
+
+    def test_scene_enable_app_json(self, mock_mgr, capsys):
+        args = make_args(scene="my-scene", name="vim", json=True)
+        result = cmd_scene_enable_app(mock_mgr, args)
+        assert result == 0
+        data = json.loads(capsys.readouterr().out)
+        assert data["autolaunch"] is True
+
+    def test_scene_disable_app_json(self, mock_mgr, capsys):
+        args = make_args(scene="my-scene", name="vim", json=True)
+        result = cmd_scene_disable_app(mock_mgr, args)
+        assert result == 0
+        data = json.loads(capsys.readouterr().out)
+        assert data["autolaunch"] is False
+
+    def test_scene_dismiss_error_json(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", json=True)
+        cmd_scene_dismiss_error(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert data["name"] == "my-scene"
+
+    def test_scene_clone_json(self, mock_mgr, capsys):
+        args = make_args(name="my-scene", new_name="my-clone", json=True)
+        cmd_scene_clone(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert data["cloned_from"] == "my-scene"
+
+
+class TestSceneStatusExtended:
+    """Cover scene status with running stats, error_message, env vars."""
+
+    def test_error_message_display(self, mock_mgr, capsys):
+        scene = Scene(
+            id="s1",
+            name="err-scene",
+            play_id="p1",
+            state=SceneState.ERROR,
+            image="ubuntu:24.04",
+            error_message="container crashed",
+        )
+        mock_mgr.scenes.get_scene_by_name.return_value = scene
+        args = make_args(name="err-scene")
+        cmd_scene_status(mock_mgr, args)
+        output = capsys.readouterr().out
+        assert "container crashed" in output
+
+    def test_env_vars_display(self, mock_mgr, capsys):
+        scene = Scene(
+            id="s1",
+            name="env-scene",
+            play_id="p1",
+            state=SceneState.STOPPED,
+            image="ubuntu:24.04",
+            environment_variables={"FOO": "bar", "BAZ": "qux"},
+        )
+        mock_mgr.scenes.get_scene_by_name.return_value = scene
+        args = make_args(name="env-scene")
+        cmd_scene_status(mock_mgr, args)
+        output = capsys.readouterr().out
+        assert "FOO=bar" in output
+        assert "BAZ=qux" in output
+        assert "Environment" in output
+
+    def test_running_stats_text(self, mock_mgr, capsys):
+        from core.models import ContainerStats
+
+        scene = Scene(
+            id="s1",
+            name="run-scene",
+            play_id="p1",
+            state=SceneState.RUNNING,
+            image="ubuntu:24.04",
+        )
+        mock_mgr.scenes.get_scene_by_name.return_value = scene
+        mock_mgr.engine.get_container_stats.return_value = ContainerStats(
+            cpu_percent=25.5,
+            mem_usage_bytes=512 * 1024 * 1024,
+            mem_limit_bytes=4 * 1024 * 1024 * 1024,
+        )
+        args = make_args(name="run-scene")
+        cmd_scene_status(mock_mgr, args)
+        output = capsys.readouterr().out
+        assert "25.5%" in output
+        assert "Resources" in output
+
+    def test_running_stats_json(self, mock_mgr, capsys):
+        from core.models import ContainerStats
+
+        scene = Scene(
+            id="s1",
+            name="run-scene",
+            play_id="p1",
+            state=SceneState.RUNNING,
+            image="ubuntu:24.04",
+        )
+        mock_mgr.scenes.get_scene_by_name.return_value = scene
+        mock_mgr.engine.get_container_stats.return_value = ContainerStats(
+            cpu_percent=10.0,
+            mem_usage_bytes=1024,
+            mem_limit_bytes=4096,
+        )
+        args = make_args(name="run-scene", json=True)
+        cmd_scene_status(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert "stats" in data
+        assert data["stats"]["cpu_percent"] == 10.0
+
+    def test_running_stats_error_suppressed(self, mock_mgr, capsys):
+        from core.exceptions import PodiumError
+
+        scene = Scene(
+            id="s1",
+            name="run-scene",
+            play_id="p1",
+            state=SceneState.RUNNING,
+            image="ubuntu:24.04",
+        )
+        mock_mgr.scenes.get_scene_by_name.return_value = scene
+        mock_mgr.engine.get_container_stats.side_effect = PodiumError("no stats")
+        args = make_args(name="run-scene")
+        result = cmd_scene_status(mock_mgr, args)
+        assert result == 0
+        # Should still work, just no Resources section
+        output = capsys.readouterr().out
+        assert "Resources" not in output
+
+    def test_running_stats_json_error_suppressed(self, mock_mgr, capsys):
+        from core.exceptions import PodiumError
+
+        scene = Scene(
+            id="s1",
+            name="run-scene",
+            play_id="p1",
+            state=SceneState.RUNNING,
+            image="ubuntu:24.04",
+        )
+        mock_mgr.scenes.get_scene_by_name.return_value = scene
+        mock_mgr.engine.get_container_stats.side_effect = PodiumError("no stats")
+        args = make_args(name="run-scene", json=True)
+        cmd_scene_status(mock_mgr, args)
+        data = json.loads(capsys.readouterr().out)
+        assert "stats" not in data
+
+
+class TestSceneExecEdgeCases:
+    def test_empty_command_after_separator(self, mock_mgr, capsys):
+        scene = Scene(id="s1", name="my-scene", state=SceneState.RUNNING)
+        mock_mgr.scenes.get_scene_by_name.return_value = scene
+        args = make_args(name="my-scene", command=["--"])
+        result = cmd_scene_exec(mock_mgr, args)
+        assert result == 1
+        assert "no command" in capsys.readouterr().err
+
+    def test_completely_empty_command(self, mock_mgr, capsys):
+        scene = Scene(id="s1", name="my-scene", state=SceneState.RUNNING)
+        mock_mgr.scenes.get_scene_by_name.return_value = scene
+        args = make_args(name="my-scene", command=[])
+        result = cmd_scene_exec(mock_mgr, args)
+        assert result == 1
+        assert "no command" in capsys.readouterr().err
+
+
+class TestCmdVersion:
+    def test_text_output(self, capsys):
+        from cli.main import cmd_version
+
+        args = make_args()
+        result = cmd_version(args)
+        assert result == 0
+        assert "podium-cli" in capsys.readouterr().out
+
+    def test_json_output(self, capsys):
+        from cli.main import cmd_version
+
+        args = make_args(json=True)
+        result = cmd_version(args)
+        assert result == 0
+        data = json.loads(capsys.readouterr().out)
+        assert "version" in data

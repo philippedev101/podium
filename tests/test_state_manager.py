@@ -255,6 +255,74 @@ class TestReconciliation:
 # --- Atomic write ---
 
 
+class TestGetSceneIniPath:
+    def test_returns_ini_path(self, state_manager):
+        path = state_manager.get_scene_ini_path("my-scene")
+        assert path.endswith("my-scene.ini")
+        assert "scenes" in path
+
+
+class TestINIParseError:
+    def test_malformed_ini_raises(self, state_manager, sample_scene, tmp_config_dir):
+        """A malformed INI file raises ConfigurationFileError."""
+        state_manager.write_scene(sample_scene)
+        ini_path = state_manager._scene_ini_path(sample_scene.name)
+        # Write invalid INI content (bare key without section)
+        with open(ini_path, "w") as f:
+            f.write("[section\n")  # missing closing bracket
+        with pytest.raises(ConfigurationFileError, match="Cannot parse"):
+            state_manager.read_scene(sample_scene.name)
+
+
+class TestININoSectionReturns:
+    def test_empty_ini_returns_early(self, state_manager, sample_scene, tmp_config_dir):
+        """An INI with no sections returns without setting any fields."""
+        state_manager.write_scene(sample_scene)
+        ini_path = state_manager._scene_ini_path(sample_scene.name)
+        # Write an empty INI (no sections at all)
+        with open(ini_path, "w") as f:
+            f.write("# empty config\n")
+        loaded = state_manager.read_scene(sample_scene.name)
+        # Image comes from metadata, not INI
+        assert loaded.name == sample_scene.name
+
+
+class TestListPlaysEdgeCases:
+    def test_non_json_files_skipped(self, state_manager, tmp_config_dir):
+        """Non-JSON files in plays dir are ignored."""
+        non_json = os.path.join(tmp_config_dir, "plays", "notes.txt")
+        with open(non_json, "w") as f:
+            f.write("not a play")
+        plays = state_manager.list_plays()
+        assert plays == []
+
+    def test_malformed_play_file_skipped(self, state_manager, tmp_config_dir):
+        """Unreadable play JSON files are skipped."""
+        bad_play = os.path.join(tmp_config_dir, "plays", "bad.json")
+        with open(bad_play, "w") as f:
+            f.write("{invalid json")
+        plays = state_manager.list_plays()
+        assert plays == []
+
+
+class TestAtomicWriteFailure:
+    def test_atomic_write_cleanup_on_error(self, state_manager, tmp_config_dir):
+        """If os.replace fails, temp file is cleaned up."""
+        import unittest.mock
+
+        path = os.path.join(tmp_config_dir, "test_fail.txt")
+        with (
+            unittest.mock.patch("os.replace", side_effect=OSError("disk full")),
+            pytest.raises(OSError, match="disk full"),
+        ):
+            state_manager._atomic_write(path, "content")
+        # Temp file should be cleaned up
+        import glob
+
+        temps = glob.glob(os.path.join(tmp_config_dir, "*.tmp"))
+        assert len(temps) == 0
+
+
 class TestAtomicWrite:
     def test_atomic_write_creates_file(self, state_manager, tmp_config_dir):
         path = os.path.join(tmp_config_dir, "test.txt")

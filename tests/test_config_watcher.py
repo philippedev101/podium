@@ -35,6 +35,17 @@ def watcher(config_dir, changes):
 
 
 class TestScanFiles:
+    def test_missing_directory_skipped(self, tmp_path, changes):
+        """When a watched directory doesn't exist, it's skipped gracefully."""
+        # Point to a non-existent config dir
+        w = ConfigWatcher(
+            config_dir=str(tmp_path / "nonexistent"),
+            callback=lambda name: changes.append(name),
+            poll_interval=0.05,
+        )
+        files = w._scan_files()
+        assert files == {}
+
     def test_empty_dirs(self, watcher):
         files = watcher._scan_files()
         assert files == {}
