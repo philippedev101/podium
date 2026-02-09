@@ -7,17 +7,37 @@ gtk_dep = dependency('gtk4', required: true)
 # NOTE: The python source files are now installed into a subdirectory
 # of pkgdatadir to act as a proper module.
 python_module_dir = join_paths(pkgdatadir, 'podium')
+
+install_data(
+  [
+    'core/__init__.py',
+    'core/models.py',
+    'core/exceptions.py',
+    'core/log_config.py',
+    'core/state_manager.py',
+    'core/container_engine.py',
+    'core/play_manager.py',
+    'core/scene_manager.py',
+    'core/podium_manager.py',
+  ],
+  install_dir: join_paths(python_module_dir, 'core')
+)
+
 install_data(
   [
     'dashboard/__init__.py',
     'dashboard/main.py',
     'dashboard/window.py',
-    'core/__init__.py',
-    'core/managers.py',
+  ],
+  install_dir: join_paths(python_module_dir, 'dashboard')
+)
+
+install_data(
+  [
     'cli/__init__.py',
     'cli/main.py',
   ],
-  install_dir: python_module_dir
+  install_dir: join_paths(python_module_dir, 'cli')
 )
 
 

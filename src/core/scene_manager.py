@@ -1,0 +1,239 @@
+"""Scene CRUD, state machine, in-memory cache, and app management."""
+
+from typing import Optional
+
+from core.container_engine import ContainerEngine
+from core.exceptions import (
+    DuplicateName,
+    InvalidStateTransition,
+    SceneNotFound,
+)
+from core.log_config import get_logger
+from core.models import AppSource, Application, Scene, SceneState
+from core.state_manager import StateManager
+
+log = get_logger("scene_manager")
+
+# Valid state transitions: current_state -> set of allowed next states
+_VALID_TRANSITIONS: dict[SceneState, set[SceneState]] = {
+    SceneState.STOPPED: {SceneState.STARTING, SceneState.UPDATING, SceneState.ERROR},
+    SceneState.STARTING: {SceneState.RUNNING, SceneState.ERROR},
+    SceneState.RUNNING: {SceneState.STOPPING, SceneState.UPDATING, SceneState.ERROR},
+    SceneState.STOPPING: {SceneState.STOPPED, SceneState.ERROR},
+    SceneState.UPDATING: {SceneState.STOPPED, SceneState.STARTING, SceneState.ERROR},
+    SceneState.ERROR: {SceneState.STOPPED, SceneState.STARTING},
+}
+
+
+class SceneManager:
+    """Manages Scene lifecycle, state machine, and application configuration."""
+
+    def __init__(
+        self, state_manager: StateManager, container_engine: ContainerEngine
+    ) -> None:
+        self._state = state_manager
+        self._engine = container_engine
+        self._scenes: dict[str, Scene] = {}  # id -> Scene
+
+    def load_all_scenes(self) -> None:
+        """Discover, load, reconcile, and sync runtime state for all scenes."""
+        self._scenes.clear()
+        scene_names = self._state.discover_scenes()
+
+        for name in scene_names:
+            try:
+                scene = self._state.read_scene(name)
+                changed = self._state.reconcile_scene(scene)
+                if changed:
+                    self._state.write_scene(scene)
+                self._sync_runtime_state(scene)
+                self._scenes[scene.id] = scene
+                log.debug("Loaded scene '%s' (state=%s)", scene.name, scene.state.value)
+            except Exception as e:
+                log.error("Failed to load scene '%s': %s", name, e)
+
+        log.info("Loaded %d scenes", len(self._scenes))
+
+    def _sync_runtime_state(self, scene: Scene) -> None:
+        """Derive scene state from Podman container status."""
+        try:
+            if self._engine.container_exists(scene.name):
+                info = self._engine.get_container_status(scene.name)
+                if info.status == "running":
+                    scene.state = SceneState.RUNNING
+                else:
+                    scene.state = SceneState.STOPPED
+            else:
+                scene.state = SceneState.STOPPED
+        except Exception as e:
+            log.warning(
+                "Could not sync runtime state for '%s': %s", scene.name, e
+            )
+            scene.state = SceneState.STOPPED
+
+    # --- CRUD ---
+
+    def get_scene(self, scene_id: str) -> Scene:
+        """Get a scene by ID."""
+        scene = self._scenes.get(scene_id)
+        if scene is None:
+            raise SceneNotFound(f"Scene with id '{scene_id}' not found")
+        return scene
+
+    def get_scene_by_name(self, name: str) -> Scene:
+        """Get a scene by name."""
+        for scene in self._scenes.values():
+            if scene.name == name:
+                return scene
+        raise SceneNotFound(f"Scene '{name}' not found")
+
+    def list_scenes(self, play_id: Optional[str] = None) -> list[Scene]:
+        """List all scenes, optionally filtered by play_id."""
+        scenes = list(self._scenes.values())
+        if play_id is not None:
+            scenes = [s for s in scenes if s.play_id == play_id]
+        return scenes
+
+    def create_scene(self, name: str, play_id: str = "", image: str = "ubuntu:24.04") -> Scene:
+        """Create a new scene. Raises DuplicateName if name is taken."""
+        for s in self._scenes.values():
+            if s.name == name:
+                raise DuplicateName(f"Scene '{name}' already exists")
+
+        scene = Scene(name=name, play_id=play_id, image=image)
+        self._state.write_scene(scene)
+        self._scenes[scene.id] = scene
+        log.info("Created scene '%s' (id=%s)", name, scene.id)
+        return scene
+
+    def update_scene(self, scene: Scene) -> None:
+        """Persist updates to a scene."""
+        self._state.write_scene(scene)
+        self._scenes[scene.id] = scene
+        log.debug("Updated scene '%s'", scene.name)
+
+    def delete_scene(self, scene_id: str) -> str:
+        """Delete a scene by ID. Returns the deleted scene's name."""
+        scene = self.get_scene(scene_id)
+        name = scene.name
+        self._state.delete_scene(name)
+        del self._scenes[scene_id]
+        log.info("Deleted scene '%s'", name)
+        return name
+
+    def clone_scene(self, source_id: str, new_name: str) -> Scene:
+        """Clone a scene's configuration under a new name."""
+        source = self.get_scene(source_id)
+        for s in self._scenes.values():
+            if s.name == new_name:
+                raise DuplicateName(f"Scene '{new_name}' already exists")
+
+        clone = Scene(
+            name=new_name,
+            play_id=source.play_id,
+            icon=source.icon,
+            applications=[
+                Application(id=a.id, source=a.source, autolaunch=a.autolaunch)
+                for a in source.applications
+            ],
+            environment_variables=dict(source.environment_variables),
+            workspace=source.workspace,
+            image=source.image,
+            additional_packages=list(source.additional_packages),
+            init_hooks=list(source.init_hooks),
+            volumes=list(source.volumes),
+        )
+        self._state.write_scene(clone)
+        self._scenes[clone.id] = clone
+        log.info("Cloned scene '%s' -> '%s'", source.name, new_name)
+        return clone
+
+    # --- State machine ---
+
+    def transition_state(
+        self, scene_id: str, new_state: SceneState, error_message: Optional[str] = None
+    ) -> None:
+        """Transition a scene to a new state, enforcing valid transitions."""
+        scene = self.get_scene(scene_id)
+        allowed = _VALID_TRANSITIONS.get(scene.state, set())
+
+        if new_state not in allowed:
+            raise InvalidStateTransition(
+                f"Cannot transition '{scene.name}' from {scene.state.value} to {new_state.value}"
+            )
+
+        old_state = scene.state
+        scene.state = new_state
+        scene.error_message = error_message if new_state == SceneState.ERROR else None
+
+        log.info(
+            "Scene '%s' state: %s -> %s", scene.name, old_state.value, new_state.value
+        )
+
+    def dismiss_error(self, scene_id: str) -> None:
+        """Reset a scene from ERROR state back to STOPPED."""
+        scene = self.get_scene(scene_id)
+        if scene.state != SceneState.ERROR:
+            return
+        scene.state = SceneState.STOPPED
+        scene.error_message = None
+        log.info("Dismissed error for scene '%s'", scene.name)
+
+    # --- Application management ---
+
+    def add_application(
+        self, scene_id: str, app_id: str, source: AppSource = AppSource.APT,
+        autolaunch: bool = True
+    ) -> None:
+        """Add an application to a scene."""
+        scene = self.get_scene(scene_id)
+        for app in scene.applications:
+            if app.id == app_id:
+                return  # already exists
+
+        app = Application(id=app_id, source=source, autolaunch=autolaunch)
+        scene.applications.append(app)
+
+        # Sync APT apps to additional_packages
+        if source == AppSource.APT and app_id not in scene.additional_packages:
+            scene.additional_packages.append(app_id)
+
+        scene.has_pending_changes = True
+        self._state.write_scene(scene)
+        log.info("Added app '%s' to scene '%s'", app_id, scene.name)
+
+    def remove_application(self, scene_id: str, app_id: str) -> None:
+        """Remove an application from a scene."""
+        scene = self.get_scene(scene_id)
+        original_len = len(scene.applications)
+        scene.applications = [a for a in scene.applications if a.id != app_id]
+
+        if len(scene.applications) == original_len:
+            return  # not found, nothing to do
+
+        # Remove from additional_packages if APT
+        if app_id in scene.additional_packages:
+            scene.additional_packages.remove(app_id)
+
+        scene.has_pending_changes = True
+        self._state.write_scene(scene)
+        log.info("Removed app '%s' from scene '%s'", app_id, scene.name)
+
+    def toggle_autolaunch(self, scene_id: str, app_id: str) -> bool:
+        """Toggle autolaunch for an app. Returns the new autolaunch value."""
+        scene = self.get_scene(scene_id)
+        for app in scene.applications:
+            if app.id == app_id:
+                app.autolaunch = not app.autolaunch
+                self._state.write_scene(scene)
+                log.debug(
+                    "Toggled autolaunch for '%s' in '%s': %s",
+                    app_id, scene.name, app.autolaunch,
+                )
+                return app.autolaunch
+        raise SceneNotFound(f"App '{app_id}' not found in scene")
+
+    def get_autolaunch_apps(self, scene_id: str) -> list[Application]:
+        """Return all applications with autolaunch=True for a scene."""
+        scene = self.get_scene(scene_id)
+        return [a for a in scene.applications if a.autolaunch]
