@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+
+# Testing
+.coverage
+.pytest_cache/
+htmlcov/
+
+# Virtual environment
+.venv/
+
+# Build
+build/
+builddir/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*~
+
+# GTK resources (generated)
+src/dashboard/podium.gresource
