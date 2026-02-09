@@ -177,16 +177,32 @@ class PodiumWindow(Adw.ApplicationWindow):
             heading="Delete Scene?",
             body=f'Are you sure you want to delete "{scene.name}"? This cannot be undone.',
         )
+
+        # Checkboxes for optional cleanup actions
+        options_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        options_box.set_margin_top(8)
+
+        delete_container_check = Gtk.CheckButton(label="Also delete the Podman container")
+        options_box.append(delete_container_check)
+
+        dialog.set_extra_child(options_box)
+
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("delete", "Delete")
         dialog.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
-        dialog.connect("response", self._on_delete_scene_response, scene_id)
+        dialog.connect(
+            "response",
+            self._on_delete_scene_response,
+            scene_id,
+            delete_container_check,
+        )
         dialog.present(self)
 
-    def _on_delete_scene_response(self, dialog, response, scene_id) -> None:
+    def _on_delete_scene_response(self, dialog, response, scene_id, delete_container_check) -> None:
         if response == "delete":
             try:
-                self._manager.delete_scene(scene_id)
+                delete_container = delete_container_check.get_active()
+                self._manager.delete_scene(scene_id, delete_container=delete_container)
                 self.content_stack.set_visible_child_name("welcome")
             except Exception as e:
                 toast = Adw.Toast(title=str(e))

@@ -333,6 +333,55 @@ class TestEmitSignalEdgeCases:
         service._emit_signal("PlaysChanged", None)
 
 
+class TestSetMonitorLayout:
+    def test_set_monitor_layout(self, service, invocation, parameters):
+        monitors = [{"index": 0, "name": "HDMI-1", "width": 1920, "height": 1080}]
+        parameters.unpack.return_value = (monitors,)
+        service._on_method_call(None, None, None, None, "SetMonitorLayout", parameters, invocation)
+        invocation.return_value.assert_called_once()
+        result = invocation.return_value.call_args[0][0]
+        assert result.type_str == "(b)"
+        assert result.value == (True,)
+        assert len(service._monitor_layout) == 1
+
+    def test_get_monitor_layout_empty(self, service, invocation, parameters):
+        service._on_method_call(None, None, None, None, "GetMonitorLayout", parameters, invocation)
+        invocation.return_value.assert_called_once()
+        result = invocation.return_value.call_args[0][0]
+        assert result.type_str == "(aa{sv})"
+
+    def test_get_monitor_layout_after_set(self, service, invocation, parameters):
+        # Set some monitors with raw values (as they'd come unpacked from D-Bus)
+        service._monitor_layout = [{"index": 0, "name": "DP-1", "width": 2560, "height": 1440}]
+        service._on_method_call(None, None, None, None, "GetMonitorLayout", parameters, invocation)
+        result = invocation.return_value.call_args[0][0]
+        assert result.type_str == "(aa{sv})"
+        # The result contains FakeVariant-wrapped monitor data
+        monitors = result.value[0]
+        assert len(monitors) == 1
+
+
+class TestPrepareWorkspace:
+    def test_emit_prepare_workspace(self, service):
+        conn = service._connection
+        service.emit_prepare_workspace("s1", "my-scene", 2)
+        # Signal should be emitted via idle_add (which we mock to run immediately)
+        conn.emit_signal.assert_called()
+
+    def test_on_prepare_workspace_event(self, service):
+        scene = Scene(id="s1", name="my-scene", state=SceneState.STARTING)
+        conn = service._connection
+        conn.emit_signal.reset_mock()
+        service._on_prepare_workspace(EventType.PREPARE_WORKSPACE, scene=scene, workspace_index=3)
+        conn.emit_signal.assert_called()
+
+    def test_on_prepare_workspace_no_scene(self, service):
+        conn = service._connection
+        conn.emit_signal.reset_mock()
+        service._on_prepare_workspace(EventType.PREPARE_WORKSPACE)
+        conn.emit_signal.assert_not_called()
+
+
 class TestEventSubscriptions:
     def test_subscribes_to_events(self, mock_manager, service):
         subscribe_calls = [c[0][0] for c in mock_manager.subscribe.call_args_list]
@@ -343,3 +392,4 @@ class TestEventSubscriptions:
         assert EventType.PLAY_DELETED in subscribe_calls
         assert EventType.SCENE_CREATED in subscribe_calls
         assert EventType.SCENE_DELETED in subscribe_calls
+        assert EventType.PREPARE_WORKSPACE in subscribe_calls

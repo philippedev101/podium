@@ -41,9 +41,21 @@ INTROSPECTION_XML = """
       <arg direction="in" type="s" name="scene_id"/>
       <arg direction="out" type="b" name="success"/>
     </method>
+    <method name="SetMonitorLayout">
+      <arg direction="in" type="aa{sv}" name="monitors"/>
+      <arg direction="out" type="b" name="success"/>
+    </method>
+    <method name="GetMonitorLayout">
+      <arg direction="out" type="aa{sv}" name="monitors"/>
+    </method>
 
     <!-- Signals -->
     <signal name="PlaysChanged"/>
+    <signal name="PrepareWorkspace">
+      <arg type="s" name="scene_id"/>
+      <arg type="s" name="scene_name"/>
+      <arg type="i" name="workspace_index"/>
+    </signal>
     <signal name="ScenesChanged">
       <arg type="s" name="play_id"/>
     </signal>
@@ -76,6 +88,7 @@ class DbusService:
         self._registration_id: int = 0
         self._active_scene_id = ""
         self._active_scene_name = ""
+        self._monitor_layout: list[dict] = []
 
         self._node_info = Gio.DBusNodeInfo.new_for_xml(INTROSPECTION_XML)
         self._subscribe_events()
@@ -131,6 +144,11 @@ class DbusService:
             elif method_name == "SwitchToScene":
                 scene_id = parameters.unpack()[0]
                 result = self._handle_switch_to_scene(scene_id)
+            elif method_name == "SetMonitorLayout":
+                monitors = parameters.unpack()[0]
+                result = self._handle_set_monitor_layout(monitors)
+            elif method_name == "GetMonitorLayout":
+                result = self._handle_get_monitor_layout()
             else:
                 invocation.return_dbus_error(
                     "org.freedesktop.DBus.Error.UnknownMethod",
@@ -207,6 +225,39 @@ class DbusService:
         except Exception:
             return GLib.Variant("(b)", (False,))
 
+    def _handle_set_monitor_layout(self, monitors: list) -> GLib.Variant:
+        """Store monitor layout pushed by the GNOME Shell extension."""
+        self._monitor_layout = []
+        for mon in monitors:
+            entry = {}
+            for key, variant in mon.items():
+                entry[key] = variant
+            self._monitor_layout.append(entry)
+        log.info("Received monitor layout: %d monitors", len(self._monitor_layout))
+        return GLib.Variant("(b)", (True,))
+
+    def _handle_get_monitor_layout(self) -> GLib.Variant:
+        """Return the cached monitor layout."""
+        result = []
+        for mon in self._monitor_layout:
+            d = {}
+            for key, value in mon.items():
+                if isinstance(value, int):
+                    d[key] = GLib.Variant("i", value)
+                elif isinstance(value, str):
+                    d[key] = GLib.Variant("s", value)
+            result.append(d)
+        return GLib.Variant("(aa{sv})", (result,))
+
+    def emit_prepare_workspace(
+        self, scene_id: str, scene_name: str, workspace_index: int = -1
+    ) -> None:
+        """Emit PrepareWorkspace signal to tell the extension to set up the workspace."""
+        self._emit_signal(
+            "PrepareWorkspace",
+            GLib.Variant("(ssi)", (scene_id, scene_name, workspace_index)),
+        )
+
     # --- Variant helpers ---
 
     def _play_to_variant(self, play: Play) -> dict:
@@ -242,6 +293,7 @@ class DbusService:
         self._manager.subscribe(EventType.SCENE_CREATED, self._on_scenes_changed)
         self._manager.subscribe(EventType.SCENE_DELETED, self._on_scenes_changed)
         self._manager.subscribe(EventType.SCENE_STATE_CHANGED, self._on_scene_state_changed)
+        self._manager.subscribe(EventType.PREPARE_WORKSPACE, self._on_prepare_workspace)
 
     def _on_plays_changed(self, event, **kwargs) -> None:
         self._emit_signal("PlaysChanged", None)
@@ -250,6 +302,13 @@ class DbusService:
         scene = kwargs.get("scene")
         play_id = scene.play_id if scene else ""
         self._emit_signal("ScenesChanged", GLib.Variant("(s)", (play_id,)))
+
+    def _on_prepare_workspace(self, event, **kwargs) -> None:
+        scene = kwargs.get("scene")
+        if scene is None:
+            return
+        workspace_index = kwargs.get("workspace_index", -1)
+        self.emit_prepare_workspace(scene.id, scene.name, workspace_index)
 
     def _on_scene_state_changed(self, event, **kwargs) -> None:
         scene = kwargs.get("scene")

@@ -598,6 +598,34 @@ class TestLaunchSceneExportWarning:
         assert mock_manager.engine.export_application.call_count == 2
 
 
+class TestPrepareWorkspaceEvent:
+    def test_launch_emits_prepare_workspace(self, mock_manager):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("ws-test")
+        events = []
+        mock_manager.subscribe(
+            EventType.PREPARE_WORKSPACE,
+            lambda e, **kw: events.append(kw),
+        )
+        mock_manager.launch_scene(scene.id)
+        assert len(events) == 1
+        assert events[0]["scene"].name == "ws-test"
+        assert events[0]["workspace_index"] == -1  # no pinned workspace
+
+    def test_launch_emits_pinned_workspace_index(self, mock_manager):
+        mock_manager.startup()
+        scene = mock_manager.create_scene("ws-pinned")
+        scene.workspace.pinned_workspace = 3
+        mock_manager.update_scene(scene)
+        events = []
+        mock_manager.subscribe(
+            EventType.PREPARE_WORKSPACE,
+            lambda e, **kw: events.append(kw),
+        )
+        mock_manager.launch_scene(scene.id)
+        assert events[0]["workspace_index"] == 3
+
+
 class TestConfigWatcherIntegration:
     def test_startup_starts_watcher(self, mock_manager):
         mock_manager.startup()

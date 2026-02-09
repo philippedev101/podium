@@ -35,6 +35,7 @@ class EventType(Enum):
     PLAYS_CHANGED = "plays_changed"
     SCENES_CHANGED = "scenes_changed"
     ERROR_OCCURRED = "error_occurred"
+    PREPARE_WORKSPACE = "prepare_workspace"
     PREREQUISITE_CHECK_FAILED = "prerequisite_check_failed"
 
 
@@ -212,6 +213,13 @@ class PodiumManager:
             # Start the container (ignore if already running)
             with contextlib.suppress(ContainerAlreadyRunning):
                 self._container_engine.start_container(scene.name)
+
+            # Signal the GNOME Shell extension to prepare the workspace
+            self.emit(
+                EventType.PREPARE_WORKSPACE,
+                scene=scene,
+                workspace_index=scene.workspace.pinned_workspace or -1,
+            )
 
             # Launch autolaunch apps with a small delay between each
             autolaunch = self._scene_manager.get_autolaunch_apps(scene_id)

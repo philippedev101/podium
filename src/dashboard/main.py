@@ -6,7 +6,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 
-from gi.repository import Adw, Gtk  # noqa: E402
+from gi.repository import Adw, Gio, Gtk  # noqa: E402
 
 from core.dbus_service import DbusService  # noqa: E402
 from core.exceptions import (  # noqa: E402
@@ -15,6 +15,7 @@ from core.exceptions import (  # noqa: E402
     PodiumError,
     PodmanServiceUnavailable,
 )
+from core.log_config import LOG_FILE  # noqa: E402
 from core.podium_manager import PodiumManager  # noqa: E402
 
 # This import is now safe, because podium.in has already loaded the resources
@@ -83,9 +84,30 @@ class PodiumApplication(Adw.Application):
         win.present()
         dialog.present(win)
 
+    def _setup_actions(self):
+        """Register application-level actions."""
+        about_action = Gio.SimpleAction.new("about", None)
+        about_action.connect("activate", self._on_about)
+        self.add_action(about_action)
+
+    def _on_about(self, action, param):
+        """Show the About dialog with a View Logs button."""
+        dialog = Adw.AboutDialog(
+            application_name="Podium",
+            application_icon="io.github.philippedev101.Podium",
+            developer_name="Philippe",
+            version=self._version or "0.1.0",
+            comments="Manage containerized desktop environments with Podman and Distrobox.",
+            website="https://github.com/philippedev101/podium",
+            license_type=Gtk.License.GPL_3_0,
+        )
+        dialog.add_link("View Logs", f"file://{LOG_FILE}")
+        dialog.present(self.props.active_window)
+
     def do_startup(self):
         """The startup signal handler."""
         Adw.Application.do_startup(self)
+        self._setup_actions()
 
         self._manager = PodiumManager()
         try:

@@ -403,6 +403,54 @@ class TestInstallPackage:
         assert "apt-get install" in cmd
 
 
+class TestInstallPackageAppimage:
+    def test_appimage_source_raises(self, engine):
+        """AppImage source in install_package should raise with a helpful message."""
+        with pytest.raises(PodiumError, match="install_appimage"):
+            engine.install_package("my-container", "app", source="appimage")
+
+
+class TestInstallAppimage:
+    def test_success(self, engine):
+        with (
+            patch.object(engine, "exec_in_distrobox", return_value=(0, "ok")),
+            patch.object(engine, "export_application"),
+        ):
+            engine.install_appimage("my-container", "https://example.com/app.AppImage", "myapp")
+
+    def test_success_custom_icon(self, engine):
+        with (
+            patch.object(engine, "exec_in_distrobox", return_value=(0, "ok")) as mock_exec,
+            patch.object(engine, "export_application"),
+        ):
+            engine.install_appimage(
+                "my-container", "https://example.com/app.AppImage", "myapp", icon="myapp-icon"
+            )
+        script = mock_exec.call_args[0][1]
+        assert "myapp-icon" in script
+
+    def test_download_failure(self, engine):
+        with (
+            patch.object(engine, "exec_in_distrobox", return_value=(1, "curl: error")),
+            pytest.raises(PackageInstallationFailed, match="AppImage"),
+        ):
+            engine.install_appimage("my-container", "https://bad.url/app.AppImage", "myapp")
+
+    def test_script_structure(self, engine):
+        """Verify the installation script contains expected commands."""
+        with (
+            patch.object(engine, "exec_in_distrobox", return_value=(0, "ok")) as mock_exec,
+            patch.object(engine, "export_application"),
+        ):
+            engine.install_appimage("my-container", "https://example.com/a.AppImage", "testapp")
+        script = mock_exec.call_args[0][1]
+        assert "mkdir -p /opt/appimages" in script
+        assert "curl -fSL" in script
+        assert "chmod +x" in script
+        assert "[Desktop Entry]" in script
+        assert "testapp.AppImage" in script
+
+
 class TestRemovePackage:
     def test_apt_success(self, engine):
         with patch.object(engine, "exec_in_distrobox", return_value=(0, "ok")):

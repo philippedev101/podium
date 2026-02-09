@@ -311,7 +311,11 @@ class ContainerEngine:
         """
         from core.exceptions import PackageInstallationFailed
 
-        if source == "apt":
+        if source == "appimage":
+            raise PodiumError(
+                "AppImage installation requires a URL. Use install_appimage() instead."
+            )
+        elif source == "apt":
             cmd = f"sudo apt-get update -qq && sudo apt-get install -y {package_name}"
         elif source == "flatpak":
             cmd = f"flatpak install -y flathub {package_name}"
@@ -359,6 +363,47 @@ class ContainerEngine:
                 f"Failed to export app '{app_name}' from '{container_name}': {result.stderr}"
             )
         log.info("Exported app '%s' from container '%s'", app_name, container_name)
+
+    def install_appimage(
+        self, container_name: str, url: str, app_name: str, icon: str = ""
+    ) -> None:
+        """Install an AppImage in a container.
+
+        Downloads the AppImage, makes it executable, creates a .desktop file,
+        and exports it via distrobox-export.
+        """
+        from core.exceptions import PackageInstallationFailed
+
+        install_dir = "/opt/appimages"
+        appimage_path = f"{install_dir}/{app_name}.AppImage"
+        desktop_path = f"/usr/share/applications/{app_name}.desktop"
+        icon_name = icon or "application-x-executable"
+
+        # Build installation script
+        script = (
+            f"sudo mkdir -p {install_dir}"
+            f" && curl -fSL -o {appimage_path} '{url}'"
+            f" && sudo chmod +x {appimage_path}"
+            f" && sudo tee {desktop_path} > /dev/null << 'DESKTOPEOF'\n"
+            f"[Desktop Entry]\n"
+            f"Type=Application\n"
+            f"Name={app_name}\n"
+            f"Exec={appimage_path}\n"
+            f"Icon={icon_name}\n"
+            f"Terminal=false\n"
+            f"Categories=Utility;\n"
+            f"DESKTOPEOF"
+        )
+
+        exit_code, output = self.exec_in_distrobox(container_name, script)
+        if exit_code != 0:
+            raise PackageInstallationFailed(
+                f"Failed to install AppImage '{app_name}' in '{container_name}': {output}"
+            )
+
+        # Export the .desktop file to the host
+        self.export_application(container_name, app_name)
+        log.info("Installed AppImage '%s' in container '%s'", app_name, container_name)
 
     def unexport_application(self, container_name: str, app_name: str) -> None:
         """Remove an exported .desktop file from the host."""

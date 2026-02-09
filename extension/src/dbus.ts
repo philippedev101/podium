@@ -1,4 +1,5 @@
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {type Play, type Scene, SceneState} from './types.js';
@@ -36,7 +37,19 @@ const INTROSPECTION_XML = `
       <arg direction="in" type="s" name="scene_id"/>
       <arg direction="out" type="b" name="success"/>
     </method>
+    <method name="SetMonitorLayout">
+      <arg direction="in" type="aa{sv}" name="monitors"/>
+      <arg direction="out" type="b" name="success"/>
+    </method>
+    <method name="GetMonitorLayout">
+      <arg direction="out" type="aa{sv}" name="monitors"/>
+    </method>
     <signal name="PlaysChanged"/>
+    <signal name="PrepareWorkspace">
+      <arg type="s" name="scene_id"/>
+      <arg type="s" name="scene_name"/>
+      <arg type="i" name="workspace_index"/>
+    </signal>
     <signal name="ScenesChanged">
       <arg type="s" name="play_id"/>
     </signal>
@@ -59,6 +72,7 @@ export interface PodiumClientCallbacks {
     onScenesChanged(playId: string): void;
     onSceneStatusChanged(sceneId: string, newStatus: string, message: string): void;
     onActiveSceneChanged(sceneId: string, sceneName: string): void;
+    onPrepareWorkspace(sceneId: string, sceneName: string, workspaceIndex: number): void;
     onConnectionChanged(connected: boolean): void;
 }
 
@@ -262,6 +276,33 @@ export class PodiumClient {
                 },
             ),
         );
+
+        this._signalIds.push(
+            proxy.connectSignal(
+                'PrepareWorkspace',
+                (_proxy: unknown, _sender: string, params: [string, string, number]) => {
+                    this._callbacks.onPrepareWorkspace(params[0], params[1], params[2]);
+                },
+            ),
+        );
+    }
+
+    pushMonitorLayout(monitors: Array<{index: number; name: string; width: number; height: number; x: number; y: number}>): void {
+        if (!this._proxy) return;
+
+        const variants = monitors.map(m => ({
+            index: GLib.Variant.new_int32(m.index),
+            name: GLib.Variant.new_string(m.name),
+            width: GLib.Variant.new_int32(m.width),
+            height: GLib.Variant.new_int32(m.height),
+            x: GLib.Variant.new_int32(m.x),
+            y: GLib.Variant.new_int32(m.y),
+        }));
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (this._proxy as any).SetMonitorLayoutRemote(variants, (_result: any, error: Error | null) => {
+            if (error) log(`[Podium] SetMonitorLayout failed: ${error}`);
+        });
     }
 
     private _disconnectProxy(): void {

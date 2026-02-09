@@ -32,12 +32,15 @@ export default class Podium extends Extension {
             },
             onActiveSceneChanged: (sceneId: string, sceneName: string) => {
                 this._indicator?.updateActiveScene(sceneId, sceneName);
-                this._handleWorkspaceSwitch(sceneId, sceneName);
+            },
+            onPrepareWorkspace: (sceneId: string, sceneName: string, workspaceIndex: number) => {
+                this._handlePrepareWorkspace(sceneId, sceneName, workspaceIndex);
             },
             onConnectionChanged: (connected: boolean) => {
                 this._indicator?.setConnected(connected);
                 if (connected) {
                     this._recoverWorkspaceMap();
+                    this._pushMonitorLayout();
                     this._client!.getActiveScene((activeId, activeName) => {
                         if (activeId) {
                             this._indicator?.updateActiveScene(activeId, activeName);
@@ -88,12 +91,24 @@ export default class Podium extends Extension {
         this._quickSwitcher.open();
     }
 
-    private _handleWorkspaceSwitch(sceneId: string, sceneName: string): void {
+    private _handlePrepareWorkspace(sceneId: string, sceneName: string, workspaceIndex: number): void {
         if (!sceneId) return;
 
         const wm = global.workspace_manager;
 
-        // 1. Check existing map
+        // 1. If a specific workspace index is requested (pinned), use it
+        if (workspaceIndex >= 0) {
+            // Ensure workspace exists
+            while (wm.get_n_workspaces() <= workspaceIndex) {
+                wm.append_new_workspace(false, global.get_current_time());
+            }
+            this._workspaceMap.set(sceneId, workspaceIndex);
+            this._setWorkspaceName(workspaceIndex, sceneName);
+            wm.get_workspace_by_index(workspaceIndex)?.activate(global.get_current_time());
+            return;
+        }
+
+        // 2. Check existing map
         if (this._workspaceMap.has(sceneId)) {
             const idx = this._workspaceMap.get(sceneId)!;
             if (idx < wm.get_n_workspaces()) {
@@ -103,7 +118,7 @@ export default class Podium extends Extension {
             this._workspaceMap.delete(sceneId);
         }
 
-        // 2. Try to find an existing workspace named after this scene
+        // 3. Try to find an existing workspace named after this scene
         const names = this._getWorkspaceNames();
         for (let i = 0; i < names.length; i++) {
             if (names[i] === sceneName && i < wm.get_n_workspaces()) {
@@ -113,7 +128,7 @@ export default class Podium extends Extension {
             }
         }
 
-        // 3. Find an empty (unnamed) workspace to reuse
+        // 4. Find an empty (unnamed) workspace to reuse
         for (let i = 0; i < wm.get_n_workspaces(); i++) {
             if (!names[i] && !this._isWorkspaceMapped(i)) {
                 this._workspaceMap.set(sceneId, i);
@@ -123,7 +138,7 @@ export default class Podium extends Extension {
             }
         }
 
-        // 4. Create new workspace as last resort
+        // 5. Create new workspace as last resort
         wm.append_new_workspace(false, global.get_current_time());
         const newIdx = wm.get_n_workspaces() - 1;
         this._workspaceMap.set(sceneId, newIdx);
@@ -182,6 +197,50 @@ export default class Podium extends Extension {
                 });
             }
         });
+    }
+
+    private _pushMonitorLayout(): void {
+        if (!this._client) return;
+
+        try {
+            const monitors = Main.layoutManager.monitors;
+            const layout = monitors.map((m: {index: number; width: number; height: number; x: number; y: number}, i: number) => ({
+                index: m.index ?? i,
+                name: `Monitor ${m.index ?? i}`,
+                width: m.width,
+                height: m.height,
+                x: m.x,
+                y: m.y,
+            }));
+            this._client.pushMonitorLayout(layout);
+        } catch (e) {
+            log(`[Podium] Failed to push monitor layout: ${e}`);
+        }
+    }
+
+    private _getActiveWindows(): Meta.Window[] {
+        const wm = global.workspace_manager;
+        const windows: Meta.Window[] = [];
+        for (let i = 0; i < wm.get_n_workspaces(); i++) {
+            const ws = wm.get_workspace_by_index(i);
+            if (ws) {
+                windows.push(...ws.list_windows());
+            }
+        }
+        return windows;
+    }
+
+    private _moveWindowToMonitor(window: Meta.Window, monitorIndex: number): void {
+        const monitors = Main.layoutManager.monitors;
+        if (monitorIndex < 0 || monitorIndex >= monitors.length) return;
+
+        const targetMonitor = monitors[monitorIndex];
+        const rect = window.get_frame_rect();
+
+        // Calculate position relative to target monitor
+        const newX = targetMonitor.x + Math.min(rect.width, targetMonitor.width) / 4;
+        const newY = targetMonitor.y + Math.min(rect.height, targetMonitor.height) / 4;
+        window.move_frame(false, newX, newY);
     }
 
     private _isWorkspaceMapped(index: number): boolean {
