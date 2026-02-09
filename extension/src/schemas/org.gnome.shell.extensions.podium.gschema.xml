@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
     <schema id="org.gnome.shell.extensions.podium" path="/org/gnome/shell/extensions/podium/">
+        <key name="quick-switcher-shortcut" type="as">
+            <default>['&lt;Super&gt;p']</default>
+            <summary>Quick Switcher shortcut</summary>
+            <description>Keyboard shortcut to open the Scene Quick Switcher</description>
+        </key>
     </schema>
 </schemalist>

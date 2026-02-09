@@ -1,4 +1,5 @@
-#!/bin/bash -e
+#!/usr/bin/env bash
+set -e
 
 # ==============================================================================
 # SCRIPT FUNCTIONS
@@ -46,76 +47,33 @@ function compile_translations() {
 function build_extension_package() {
     echo "--- [DEBUG] Running build_extension_package function ---" >&2
 	if [ "$USING_TYPESCRIPT" = "true" ]; then
-        if [ -z "$NPM_PATH" ]; then echo "FATAL: NPM_PATH not set" >&2; exit 1; fi
-
-        # --- NEW DEBUG BLOCK ---
-        echo "--- [NPM CHECK DEBUG] ---" >&2
-        echo "  - About to run: '$NPM_PATH -v'" >&2
-
-        # We will capture stdout and stderr to see the exact error
-        NPM_VERSION_OUTPUT=$("$NPM_PATH" -v 2>&1)
-        NPM_EXIT_CODE=$? # Capture the exit code of the command
-
-        echo "  - Exit Code: $NPM_EXIT_CODE" >&2
-        echo "  - Command Output (stdout/stderr):" >&2
-        echo "$NPM_VERSION_OUTPUT" | sed 's/^/    /' >&2
-        echo "-------------------------" >&2
-        # --- END DEBUG BLOCK ---
-
-		if [ $NPM_EXIT_CODE -ne 0 ]; then
-			echo "FATAL ERROR: npm not found at '$NPM_PATH' or failed to execute. Can't compile TypeScript files. Exiting..." >&2
-			exit 1
-		fi
-
-        # The output directory is an absolute path, so this check is safe
 		if [ -d "$TYPESCRIPT_OUT_DIR" ]; then
-			echo "--- [DEBUG] Output directory '$TYPESCRIPT_OUT_DIR' exists. Removing it. ---" >&2
 			rm -rf "$TYPESCRIPT_OUT_DIR"
-			echo "Done."
 		fi
 
-		if ! (find . -maxdepth 1 -type d | grep -q "node_modules"); then
-			echo "Installing dependencies from NPM..."
-			"$NPM_PATH" install > /dev/null
+		if ! [ -d "node_modules" ]; then
+			echo "Installing dependencies..."
+			bun install > /dev/null
 			echo "Dependencies installed."
 		fi
 
 		echo "Compiling TypeScript files..."
-		if find scripts/ -type f | grep -q "esbuild.js"; then
-            echo "--- [DEBUG] esbuild.js found. Running: node ./scripts/esbuild.js '$TYPESCRIPT_OUT_DIR' ---" >&2
-			node ./scripts/esbuild.js "$TYPESCRIPT_OUT_DIR"
-		else
-            echo "--- [DEBUG] esbuild.js not found. Running: '$NPX_PATH' tsc --outDir '$TYPESCRIPT_OUT_DIR' ---" >&2
-			"$NPX_PATH" tsc --outDir "$TYPESCRIPT_OUT_DIR"
-		fi
+		bun ./scripts/esbuild.js "$TYPESCRIPT_OUT_DIR"
 		echo "Done."
 
 		if find src/ -type f | grep -qv ".ts"; then
 			echo "Copying non-TypeScript src files to the output directory..."
+			ABS_OUT_DIR="$(cd "$(dirname "$TYPESCRIPT_OUT_DIR")" && pwd)/$(basename "$TYPESCRIPT_OUT_DIR")"
 			(
 				cd src/
 				find . -type f ! -name '*.ts' | while read -r FILE; do
-                    # This is the final, robust fix using 'install -D'
-                    DESTINATION_FILE="$TYPESCRIPT_OUT_DIR/$FILE"
-
-                    echo "--- [FINAL INSTALL DEBUG] ---" >&2
-                    echo "  - CWD inside subshell: '$(pwd)'" >&2
-                    echo "  - File to install (\$FILE): '$FILE'" >&2
-                    echo "  - ABSOLUTE Destination file: '$DESTINATION_FILE'" >&2
-                    echo "  - FINAL FULL COMMAND: install -D '$FILE' '$DESTINATION_FILE'" >&2
-                    echo "--------------------------" >&2
-
-					install -D "$FILE" "$DESTINATION_FILE"
+					install -D "$FILE" "$ABS_OUT_DIR/$FILE"
 				done
 			)
 			echo "Done."
 		fi
 
-    # --- THE FIX ---
-    # After all the TypeScript compilation is done, also copy the metadata file.
-    echo "--- [DEBUG] Copying metadata.json to output directory... ---" >&2
     cp metadata.json "$TYPESCRIPT_OUT_DIR/metadata.json"
-    # --- END FIX ---
 	fi
 
 	# Compile translations, if there are any
@@ -127,8 +85,8 @@ function build_extension_package() {
 		fi
 	fi
 
-	# Compile resources, if there are any
-	if (find data/ -type f | grep ".") &> /dev/null; then
+	# Compile resources, if there are any (exclude .md files)
+	if (find data/ -type f ! -name '*.md' | grep ".") &> /dev/null; then
 		if command -v glib-compile-resources &> /dev/null; then
 			compile_resources
 		else
@@ -137,16 +95,20 @@ function build_extension_package() {
 		fi
 	fi
 
-	echo "Zipping files..."
-	(
-		rm -f "$UUID".shell-extension.zip
-		cd "$JS_DIR" && zip -qr ../"$UUID".shell-extension.zip \
-			. \
-			../metadata.json \
-			../LICENSE \
-			../"$RESOURCE_TARGET"
-	)
-	echo "Extension package zipped."
+	if command -v zip &> /dev/null; then
+		echo "Zipping files..."
+		(
+			rm -f "$UUID".shell-extension.zip
+			cd "$JS_DIR" && zip -qr ../"$UUID".shell-extension.zip \
+				. \
+				../metadata.json \
+				../LICENSE \
+				../"$RESOURCE_TARGET"
+		)
+		echo "Extension package zipped."
+	else
+		echo "WARNING: zip not found. Skipping ZIP packaging. Built files are in '$JS_DIR/'." >&2
+	fi
 }
 
 function try_restarting_gnome_shell() {

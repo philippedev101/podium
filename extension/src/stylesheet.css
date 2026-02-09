@@ -1,0 +1,89 @@
+/* Indicator states */
+.podium-indicator .podium-label {
+    margin-left: 4px;
+}
+
+.podium-running .podium-label {
+    color: #2ec27e;
+}
+
+.podium-transitioning .podium-label {
+    color: #e5a50a;
+}
+
+.podium-error .podium-label {
+    color: #c01c28;
+}
+
+.podium-disconnected .podium-label {
+    color: #9a9996;
+    font-style: italic;
+}
+
+/* Scene menu items */
+.podium-scene-running {
+    color: #2ec27e;
+}
+
+.podium-scene-error {
+    color: #c01c28;
+}
+
+/* Quick Switcher */
+.podium-quick-switcher {
+    width: 500px;
+}
+
+.podium-quick-switcher-content {
+    padding: 12px;
+}
+
+.podium-search-entry {
+    margin-bottom: 12px;
+}
+
+.podium-scene-list {
+    max-height: 400px;
+}
+
+.podium-scene-button {
+    border-radius: 6px;
+    padding: 0;
+}
+
+.podium-scene-item {
+    padding: 8px 12px;
+    spacing: 8px;
+}
+
+.podium-scene-button:selected,
+.podium-scene-button:focus {
+    background-color: rgba(255, 255, 255, 0.1);
+}
+
+.podium-scene-name {
+    font-weight: bold;
+}
+
+.podium-scene-play {
+    color: #9a9996;
+    font-size: 0.9em;
+}
+
+.podium-state-running {
+    color: #2ec27e;
+}
+
+.podium-state-starting,
+.podium-state-stopping,
+.podium-state-updating {
+    color: #e5a50a;
+}
+
+.podium-state-error {
+    color: #c01c28;
+}
+
+.podium-state-stopped {
+    color: #9a9996;
+}

@@ -23,7 +23,7 @@ esbuild.build({
   // Mark all 'resource:///' and 'gi:///' imports as external.
   // This tells esbuild not to bundle them, leaving the import
   // statements for the GJS runtime to handle.
-  external: ['resource:///*', 'gi:///*'],
+  external: ['resource:///*', 'gi://*'],
   // --- END FIX ---
 
 }).catch((err) => {
