@@ -25,7 +25,7 @@ class PodiumApplication(Adw.Application):
         """The activate signal handler."""
         win = self.props.active_window
         if not win:
-            win = PodiumWindow(application=app)
+            win = PodiumWindow(manager=self._manager, application=app)
         win.present()
 
     def do_startup(self):

@@ -2,6 +2,9 @@
 <gresources>
   <gresource prefix="/io/github/philippedev101/Podium">
     <file alias="window.ui">dashboard/window.ui</file>
+    <file alias="sidebar.ui">dashboard/sidebar.ui</file>
+    <file alias="scene_detail.ui">dashboard/scene_detail.ui</file>
+    <file alias="scene_config_dialog.ui">dashboard/scene_config_dialog.ui</file>
     <file alias="gtk/help-overlay.ui">dashboard/gtk/help-overlay.ui</file>
   </gresource>
 </gresources>

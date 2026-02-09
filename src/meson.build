@@ -29,6 +29,10 @@ install_data(
     'dashboard/__init__.py',
     'dashboard/main.py',
     'dashboard/window.py',
+    'dashboard/event_bridge.py',
+    'dashboard/sidebar.py',
+    'dashboard/scene_detail.py',
+    'dashboard/scene_config_dialog.py',
   ],
   install_dir: join_paths(python_module_dir, 'dashboard')
 )

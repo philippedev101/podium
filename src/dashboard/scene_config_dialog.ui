@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0"/>
+  <requires lib="Adw" version="1.0"/>
+  <template class="PodiumSceneConfigDialog" parent="AdwWindow">
+    <property name="default-width">550</property>
+    <property name="default-height">700</property>
+    <property name="modal">true</property>
+    <property name="content">
+      <object class="AdwToolbarView">
+        <child type="top">
+          <object class="AdwHeaderBar" id="dialog_header">
+            <child type="start">
+              <object class="GtkButton" id="cancel_button">
+                <property name="label" translatable="yes">Cancel</property>
+              </object>
+            </child>
+            <child type="end">
+              <object class="GtkButton" id="save_button">
+                <property name="label" translatable="yes">Save</property>
+                <style>
+                  <class name="suggested-action"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+        <property name="content">
+          <object class="GtkScrolledWindow">
+            <property name="vexpand">true</property>
+            <property name="hscrollbar-policy">never</property>
+            <property name="child">
+              <object class="AdwClamp">
+                <property name="maximum-size">500</property>
+                <property name="margin-top">24</property>
+                <property name="margin-bottom">24</property>
+                <property name="margin-start">12</property>
+                <property name="margin-end">12</property>
+                <property name="child">
+                  <object class="GtkBox" id="form_box">
+                    <property name="orientation">vertical</property>
+                    <property name="spacing">24</property>
+
+                    <!-- General group -->
+                    <child>
+                      <object class="AdwPreferencesGroup" id="general_group">
+                        <property name="title" translatable="yes">General</property>
+                        <child>
+                          <object class="AdwEntryRow" id="name_entry">
+                            <property name="title" translatable="yes">Name</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwComboRow" id="play_combo">
+                            <property name="title" translatable="yes">Play</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwEntryRow" id="image_entry">
+                            <property name="title" translatable="yes">Container Image</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwEntryRow" id="icon_entry">
+                            <property name="title" translatable="yes">Icon Name</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+
+                    <!-- Applications group -->
+                    <child>
+                      <object class="AdwPreferencesGroup" id="apps_group">
+                        <property name="title" translatable="yes">Applications</property>
+                        <child>
+                          <object class="GtkListBox" id="apps_listbox">
+                            <property name="selection-mode">none</property>
+                            <style>
+                              <class name="boxed-list"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="add_app_button">
+                            <property name="label" translatable="yes">Add Application</property>
+                            <property name="margin-top">8</property>
+                            <property name="halign">start</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+
+                    <!-- Environment group -->
+                    <child>
+                      <object class="AdwPreferencesGroup" id="env_group">
+                        <property name="title" translatable="yes">Environment Variables</property>
+                        <child>
+                          <object class="GtkListBox" id="env_listbox">
+                            <property name="selection-mode">none</property>
+                            <style>
+                              <class name="boxed-list"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="add_env_button">
+                            <property name="label" translatable="yes">Add Variable</property>
+                            <property name="margin-top">8</property>
+                            <property name="halign">start</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+
+                    <!-- Workspace group -->
+                    <child>
+                      <object class="AdwPreferencesGroup" id="workspace_group">
+                        <property name="title" translatable="yes">Workspace</property>
+                        <child>
+                          <object class="AdwComboRow" id="workspace_mode_combo">
+                            <property name="title" translatable="yes">Mode</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwSpinRow" id="pinned_workspace_spin">
+                            <property name="title" translatable="yes">Pinned Workspace</property>
+                            <property name="visible">false</property>
+                            <property name="adjustment">
+                              <object class="GtkAdjustment">
+                                <property name="lower">1</property>
+                                <property name="upper">32</property>
+                                <property name="step-increment">1</property>
+                                <property name="value">1</property>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+
+                    <!-- Advanced group -->
+                    <child>
+                      <object class="AdwPreferencesGroup" id="advanced_group">
+                        <property name="title" translatable="yes">Advanced</property>
+                        <child>
+                          <object class="AdwExpanderRow" id="volumes_expander">
+                            <property name="title" translatable="yes">Volumes</property>
+                            <property name="subtitle" translatable="yes">Mount host directories into the container</property>
+                            <child>
+                              <object class="AdwActionRow">
+                                <child>
+                                  <object class="GtkBox">
+                                    <property name="orientation">vertical</property>
+                                    <property name="margin-start">12</property>
+                                    <property name="margin-end">12</property>
+                                    <property name="margin-top">8</property>
+                                    <property name="margin-bottom">8</property>
+                                    <child>
+                                      <object class="GtkTextView" id="volumes_textview">
+                                        <property name="height-request">80</property>
+                                        <property name="wrap-mode">word</property>
+                                        <property name="monospace">true</property>
+                                        <property name="top-margin">4</property>
+                                        <property name="bottom-margin">4</property>
+                                        <property name="left-margin">4</property>
+                                        <property name="right-margin">4</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwExpanderRow" id="init_hooks_expander">
+                            <property name="title" translatable="yes">Init Hooks</property>
+                            <property name="subtitle" translatable="yes">Commands to run when the container starts</property>
+                            <child>
+                              <object class="AdwActionRow">
+                                <child>
+                                  <object class="GtkBox">
+                                    <property name="orientation">vertical</property>
+                                    <property name="margin-start">12</property>
+                                    <property name="margin-end">12</property>
+                                    <property name="margin-top">8</property>
+                                    <property name="margin-bottom">8</property>
+                                    <child>
+                                      <object class="GtkTextView" id="init_hooks_textview">
+                                        <property name="height-request">80</property>
+                                        <property name="wrap-mode">word</property>
+                                        <property name="monospace">true</property>
+                                        <property name="top-margin">4</property>
+                                        <property name="bottom-margin">4</property>
+                                        <property name="left-margin">4</property>
+                                        <property name="right-margin">4</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+
+                  </object>
+                </property>
+              </object>
+            </property>
+          </object>
+        </property>
+      </object>
+    </property>
+  </template>
+</interface>

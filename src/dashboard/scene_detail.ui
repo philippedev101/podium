@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0"/>
+  <requires lib="Adw" version="1.0"/>
+  <template class="PodiumSceneDetail" parent="GtkBox">
+    <property name="orientation">vertical</property>
+    <property name="spacing">0</property>
+    <child>
+      <object class="AdwToolbarView">
+        <child type="top">
+          <object class="AdwHeaderBar" id="detail_header">
+            <property name="show-title">false</property>
+            <child type="start">
+              <object class="GtkButton" id="start_stop_button">
+                <property name="label" translatable="yes">Start</property>
+                <style>
+                  <class name="suggested-action"/>
+                </style>
+              </object>
+            </child>
+            <child type="start">
+              <object class="GtkButton" id="switch_to_button">
+                <property name="label" translatable="yes">Switch To</property>
+                <property name="visible">false</property>
+              </object>
+            </child>
+            <child type="end">
+              <object class="GtkButton" id="edit_button">
+                <property name="icon-name">document-edit-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Edit Scene</property>
+              </object>
+            </child>
+            <child type="end">
+              <object class="GtkButton" id="delete_button">
+                <property name="icon-name">user-trash-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Delete Scene</property>
+                <style>
+                  <class name="destructive-action"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+        <property name="content">
+          <object class="GtkScrolledWindow">
+            <property name="vexpand">true</property>
+            <property name="hscrollbar-policy">never</property>
+            <property name="child">
+              <object class="AdwClamp">
+                <property name="maximum-size">800</property>
+                <property name="margin-top">24</property>
+                <property name="margin-bottom">24</property>
+                <property name="margin-start">12</property>
+                <property name="margin-end">12</property>
+                <property name="child">
+                  <object class="GtkBox" id="content_box">
+                    <property name="orientation">vertical</property>
+                    <property name="spacing">24</property>
+
+                    <!-- Scene title -->
+                    <child>
+                      <object class="GtkBox" id="title_box">
+                        <property name="orientation">horizontal</property>
+                        <property name="spacing">12</property>
+                        <property name="halign">start</property>
+                        <child>
+                          <object class="GtkImage" id="scene_icon">
+                            <property name="icon-name">application-x-executable</property>
+                            <property name="pixel-size">48</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox">
+                            <property name="orientation">vertical</property>
+                            <property name="valign">center</property>
+                            <child>
+                              <object class="GtkLabel" id="scene_name_label">
+                                <property name="label">Scene Name</property>
+                                <property name="halign">start</property>
+                                <style>
+                                  <class name="title-1"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="scene_image_label">
+                                <property name="label">ubuntu:24.04</property>
+                                <property name="halign">start</property>
+                                <style>
+                                  <class name="dim-label"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+
+                    <!-- Status group -->
+                    <child>
+                      <object class="AdwPreferencesGroup" id="status_group">
+                        <property name="title" translatable="yes">Status</property>
+                        <child>
+                          <object class="AdwActionRow" id="state_row">
+                            <property name="title" translatable="yes">State</property>
+                            <child type="suffix">
+                              <object class="GtkLabel" id="state_label">
+                                <property name="label">Stopped</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwActionRow" id="workspace_row">
+                            <property name="title" translatable="yes">Workspace</property>
+                            <child type="suffix">
+                              <object class="GtkLabel" id="workspace_label">
+                                <property name="label">Dynamic (New)</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+
+                    <!-- Resources group (visible when running) -->
+                    <child>
+                      <object class="AdwPreferencesGroup" id="resources_group">
+                        <property name="title" translatable="yes">Resources</property>
+                        <property name="visible">false</property>
+                        <child>
+                          <object class="AdwActionRow" id="cpu_row">
+                            <property name="title" translatable="yes">CPU</property>
+                            <child type="suffix">
+                              <object class="GtkBox">
+                                <property name="spacing">8</property>
+                                <property name="valign">center</property>
+                                <child>
+                                  <object class="GtkProgressBar" id="cpu_bar">
+                                    <property name="valign">center</property>
+                                    <property name="hexpand">true</property>
+                                    <style>
+                                      <class name="compact"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel" id="cpu_label">
+                                    <property name="label">0%</property>
+                                    <property name="width-chars">5</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwActionRow" id="ram_row">
+                            <property name="title" translatable="yes">Memory</property>
+                            <child type="suffix">
+                              <object class="GtkBox">
+                                <property name="spacing">8</property>
+                                <property name="valign">center</property>
+                                <child>
+                                  <object class="GtkProgressBar" id="ram_bar">
+                                    <property name="valign">center</property>
+                                    <property name="hexpand">true</property>
+                                    <style>
+                                      <class name="compact"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel" id="ram_label">
+                                    <property name="label">0 MB</property>
+                                    <property name="width-chars">10</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+
+                    <!-- Applications group -->
+                    <child>
+                      <object class="AdwPreferencesGroup" id="apps_group">
+                        <property name="title" translatable="yes">Applications</property>
+                        <property name="description" translatable="yes">Applications managed by this scene</property>
+                        <child>
+                          <object class="GtkListBox" id="apps_listbox">
+                            <property name="selection-mode">none</property>
+                            <style>
+                              <class name="boxed-list"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+
+                  </object>
+                </property>
+              </object>
+            </property>
+          </object>
+        </property>
+      </object>
+    </child>
+  </template>
+</interface>
