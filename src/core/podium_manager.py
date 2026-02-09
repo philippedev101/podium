@@ -47,8 +47,9 @@ class PodiumManager:
         config_dir: str | None = None,
         socket_path: str | None = None,
         debug: bool = False,
+        quiet: bool = False,
     ) -> None:
-        setup_logging(debug=debug)
+        setup_logging(debug=debug, quiet=quiet)
 
         self._state_manager = StateManager(config_dir=config_dir)
         self._container_engine = ContainerEngine(socket_path=socket_path)

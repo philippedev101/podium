@@ -17,8 +17,11 @@ MAX_BYTES = 5 * 1024 * 1024  # 5 MB
 BACKUP_COUNT = 4
 
 
-def setup_logging(debug: bool = False) -> None:
-    """Initialize logging with file rotation. Idempotent."""
+def setup_logging(debug: bool = False, quiet: bool = False) -> None:
+    """Initialize logging with file rotation. Idempotent.
+
+    Priority: quiet (ERROR) > debug (DEBUG) > default (INFO).
+    """
     global _initialized
     if _initialized:
         return
@@ -27,7 +30,12 @@ def setup_logging(debug: bool = False) -> None:
     os.makedirs(LOG_DIR, exist_ok=True)
 
     root_logger = logging.getLogger("podium")
-    root_logger.setLevel(logging.DEBUG if debug else logging.INFO)
+    if quiet:
+        root_logger.setLevel(logging.ERROR)
+    elif debug:
+        root_logger.setLevel(logging.DEBUG)
+    else:
+        root_logger.setLevel(logging.INFO)
 
     # Avoid duplicate handlers if called multiple times
     if not root_logger.handlers:

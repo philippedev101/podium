@@ -357,7 +357,9 @@ def _global_options() -> argparse.ArgumentParser:
     """Shared parent parser with global options."""
     parent = argparse.ArgumentParser(add_help=False)
     parent.add_argument("--json", action="store_true", help="Output as JSON")
-    parent.add_argument("-v", "--verbose", action="store_true", help="Enable debug logging")
+    verbosity = parent.add_mutually_exclusive_group()
+    verbosity.add_argument("-v", "--verbose", action="store_true", help="Enable debug logging")
+    verbosity.add_argument("-q", "--quiet", action="store_true", help="Suppress non-error output")
     parent.add_argument(
         "--config-dir",
         metavar="PATH",
@@ -505,7 +507,7 @@ def main() -> int:
 
     from core.podium_manager import PodiumManager
 
-    manager = PodiumManager(config_dir=config_dir, debug=args.verbose)
+    manager = PodiumManager(config_dir=config_dir, debug=args.verbose, quiet=args.quiet)
 
     try:
         manager.startup()

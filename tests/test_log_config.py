@@ -52,6 +52,16 @@ class TestSetupLogging:
         logger = logging.getLogger("podium")
         assert logger.level == logging.DEBUG
 
+    def test_sets_error_level_when_quiet(self):
+        log_config.setup_logging(quiet=True)
+        logger = logging.getLogger("podium")
+        assert logger.level == logging.ERROR
+
+    def test_quiet_overrides_debug(self):
+        log_config.setup_logging(debug=True, quiet=True)
+        logger = logging.getLogger("podium")
+        assert logger.level == logging.ERROR
+
 
 class TestGetLogger:
     def test_returns_namespaced_logger(self):

@@ -59,7 +59,7 @@ def mock_mgr():
 
 def make_args(**kwargs):
     """Create a namespace object simulating parsed args."""
-    defaults = {"json": False, "verbose": False, "yes": False}
+    defaults = {"json": False, "verbose": False, "quiet": False, "yes": False}
     defaults.update(kwargs)
     return type("Args", (), defaults)()
 
@@ -95,6 +95,23 @@ class TestBuildParser:
         parser = build_parser()
         args = parser.parse_args(["play", "delete", "--yes", "my-play"])
         assert args.yes is True
+
+    def test_parse_quiet_flag(self):
+        parser = build_parser()
+        args = parser.parse_args(["play", "list", "-q"])
+        assert args.quiet is True
+        assert args.verbose is False
+
+    def test_parse_verbose_flag(self):
+        parser = build_parser()
+        args = parser.parse_args(["play", "list", "-v"])
+        assert args.verbose is True
+        assert args.quiet is False
+
+    def test_quiet_and_verbose_mutually_exclusive(self):
+        parser = build_parser()
+        with pytest.raises(SystemExit):
+            parser.parse_args(["play", "list", "-v", "-q"])
 
 
 # --- Play commands ---
