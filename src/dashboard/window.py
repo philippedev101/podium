@@ -80,10 +80,14 @@ class PodiumWindow(Adw.ApplicationWindow):
 
     def _on_error_occurred(self, **kwargs) -> None:
         error = kwargs.get("error")
+        scene = kwargs.get("scene")
         if error:
-            toast = Adw.Toast(title=str(error))
-            toast.set_timeout(5)
-            self.toast_overlay.add_toast(toast)
+            heading = "Error"
+            if scene:
+                heading = f"Error in '{scene.name}'"
+            dialog = Adw.AlertDialog(heading=heading, body=str(error))
+            dialog.add_response("dismiss", "Dismiss")
+            dialog.present(self)
 
     # --- Sidebar selection ---
 
