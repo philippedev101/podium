@@ -87,3 +87,7 @@
 .podium-state-stopped {
     color: #9a9996;
 }
+
+.podium-scene-transitional {
+    opacity: 0.5;
+}

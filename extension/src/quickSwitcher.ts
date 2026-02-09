@@ -56,11 +56,23 @@ class QuickSwitcher extends ModalDialog.ModalDialog {
     }
 
     open(): boolean {
-        this._loadScenes();
-        this._filterAndDisplay('');
+        // Show loading state
+        this._list.destroy_all_children();
+        this._items = [];
+        const loadingLabel = new St.Label({
+            text: 'Loading\u2026',
+            styleClass: 'podium-scene-name',
+        });
+        this._list.add_child(loadingLabel);
+
         const result = super.open();
-        // Focus the entry after opening
         this._entry.grab_key_focus();
+
+        // Load scenes asynchronously
+        this._loadScenes(() => {
+            this._filterAndDisplay('');
+        });
+
         return result;
     }
 
@@ -90,16 +102,24 @@ class QuickSwitcher extends ModalDialog.ModalDialog {
         return Clutter.EVENT_PROPAGATE;
     }
 
-    private _loadScenes(): void {
+    private _loadScenes(callback: () => void): void {
         this._entries = [];
-        const plays = this._client.getPlays();
-
-        for (const play of plays) {
-            const scenes = this._client.getScenesForPlay(play.id);
-            for (const scene of scenes) {
-                this._entries.push({scene, playName: play.name});
+        this._client.getPlays((plays) => {
+            let pending = plays.length;
+            if (pending === 0) {
+                callback();
+                return;
             }
-        }
+            for (const play of plays) {
+                this._client.getScenesForPlay(play.id, (scenes) => {
+                    for (const scene of scenes) {
+                        this._entries.push({scene, playName: play.name});
+                    }
+                    pending--;
+                    if (pending === 0) callback();
+                });
+            }
+        });
     }
 
     private _onSearchChanged(): void {
@@ -111,7 +131,9 @@ class QuickSwitcher extends ModalDialog.ModalDialog {
         const q = query.toLowerCase();
 
         this._filteredEntries = q
-            ? this._entries.filter(e => e.scene.name.toLowerCase().includes(q))
+            ? this._entries.filter(e =>
+                e.scene.name.toLowerCase().includes(q) ||
+                e.playName.toLowerCase().includes(q))
             : [...this._entries];
 
         this._selectedIndex = 0;
@@ -162,14 +184,24 @@ class QuickSwitcher extends ModalDialog.ModalDialog {
         });
         box.add_child(playLabel);
 
+        const isTransitional = scene.state === SceneState.STARTING ||
+            scene.state === SceneState.STOPPING ||
+            scene.state === SceneState.UPDATING;
+
         const button = new St.Button({
             child: box,
             styleClass: 'podium-scene-button',
             canFocus: false,
             xExpand: true,
+            reactive: !isTransitional,
         });
 
+        if (isTransitional) {
+            button.add_style_class_name('podium-scene-transitional');
+        }
+
         button.connect('clicked', () => {
+            if (isTransitional) return;
             this._selectedIndex = index;
             this._activateSelected();
         });
@@ -213,6 +245,13 @@ class QuickSwitcher extends ModalDialog.ModalDialog {
         if (!entry) return;
 
         const scene = entry.scene;
+
+        // Don't activate scenes in transitional states
+        if (scene.state === SceneState.STARTING ||
+            scene.state === SceneState.STOPPING ||
+            scene.state === SceneState.UPDATING) {
+            return;
+        }
 
         switch (scene.state) {
             case SceneState.STOPPED:

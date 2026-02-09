@@ -1,9 +1,11 @@
 import Gio from 'gi://Gio';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {type Play, type Scene, SceneState} from './types.js';
 
 const OBJECT_PATH = '/io/github/philippedev101/Podium';
 const BUS_NAME = 'io.github.philippedev101.Podium';
+const EXPECTED_VERSION_MAJOR = 1;
 
 const INTROSPECTION_XML = `
 <node>
@@ -97,93 +99,128 @@ export class PodiumClient {
         this._disconnectProxy();
     }
 
-    getPlays(): Play[] {
-        if (!this._proxy) return [];
-        try {
-            const result = this._proxy.GetPlaysSync();
-            return this._unpackPlays(result);
-        } catch (e) {
-            log(`[Podium] GetPlays failed: ${e}`);
-            return [];
+    getPlays(callback: (plays: Play[]) => void): void {
+        if (!this._proxy) {
+            callback([]);
+            return;
         }
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (this._proxy as any).GetPlaysRemote((result: any, error: Error | null) => {
+            if (error) {
+                log(`[Podium] GetPlays failed: ${error}`);
+                callback([]);
+                return;
+            }
+            callback(this._unpackPlays(result));
+        });
     }
 
-    getScenesForPlay(playId: string): Scene[] {
-        if (!this._proxy) return [];
-        try {
-            const result = this._proxy.GetScenesForPlaySync(playId);
-            return this._unpackScenes(result);
-        } catch (e) {
-            log(`[Podium] GetScenesForPlay failed: ${e}`);
-            return [];
+    getScenesForPlay(playId: string, callback: (scenes: Scene[]) => void): void {
+        if (!this._proxy) {
+            callback([]);
+            return;
         }
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (this._proxy as any).GetScenesForPlayRemote(playId, (result: any, error: Error | null) => {
+            if (error) {
+                log(`[Podium] GetScenesForPlay failed: ${error}`);
+                callback([]);
+                return;
+            }
+            callback(this._unpackScenes(result));
+        });
     }
 
-    getActiveScene(): [string, string] {
-        if (!this._proxy) return ['', ''];
-        try {
-            const result = this._proxy.GetActiveSceneSync();
+    getActiveScene(callback: (id: string, name: string) => void): void {
+        if (!this._proxy) {
+            callback('', '');
+            return;
+        }
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (this._proxy as any).GetActiveSceneRemote((result: any, error: Error | null) => {
+            if (error) {
+                log(`[Podium] GetActiveScene failed: ${error}`);
+                callback('', '');
+                return;
+            }
             const tuple = result[0] as [string, string];
-            return tuple;
-        } catch (e) {
-            log(`[Podium] GetActiveScene failed: ${e}`);
-            return ['', ''];
-        }
+            callback(tuple[0], tuple[1]);
+        });
     }
 
-    launchScene(sceneId: string): boolean {
-        if (!this._proxy) return false;
-        try {
-            const result = this._proxy.LaunchSceneSync(sceneId);
-            return result[0] as boolean;
-        } catch (e) {
-            log(`[Podium] LaunchScene failed: ${e}`);
-            return false;
-        }
+    launchScene(sceneId: string): void {
+        if (!this._proxy) return;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (this._proxy as any).LaunchSceneRemote(sceneId, (_result: any, error: Error | null) => {
+            if (error) log(`[Podium] LaunchScene failed: ${error}`);
+        });
     }
 
-    stopScene(sceneId: string): boolean {
-        if (!this._proxy) return false;
-        try {
-            const result = this._proxy.StopSceneSync(sceneId);
-            return result[0] as boolean;
-        } catch (e) {
-            log(`[Podium] StopScene failed: ${e}`);
-            return false;
-        }
+    stopScene(sceneId: string): void {
+        if (!this._proxy) return;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (this._proxy as any).StopSceneRemote(sceneId, (_result: any, error: Error | null) => {
+            if (error) log(`[Podium] StopScene failed: ${error}`);
+        });
     }
 
-    switchToScene(sceneId: string): boolean {
-        if (!this._proxy) return false;
-        try {
-            const result = this._proxy.SwitchToSceneSync(sceneId);
-            return result[0] as boolean;
-        } catch (e) {
-            log(`[Podium] SwitchToScene failed: ${e}`);
-            return false;
-        }
+    switchToScene(sceneId: string): void {
+        if (!this._proxy) return;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (this._proxy as any).SwitchToSceneRemote(sceneId, (_result: any, error: Error | null) => {
+            if (error) log(`[Podium] SwitchToScene failed: ${error}`);
+        });
     }
 
     private _onNameAppeared(): void {
-        try {
-            this._proxy = new PodiumProxy(
-                Gio.DBus.session,
-                BUS_NAME,
-                OBJECT_PATH,
-            ) as Gio.DBusProxy;
-
-            this._subscribeSignals();
-            this._connected = true;
-            this._callbacks.onConnectionChanged(true);
-        } catch (e) {
-            log(`[Podium] Failed to create proxy: ${e}`);
-        }
+        // Async proxy creation: PodiumProxy with callback as 4th arg
+        new PodiumProxy(
+            Gio.DBus.session,
+            BUS_NAME,
+            OBJECT_PATH,
+            (proxy: Gio.DBusProxy | null, error: Error | null) => {
+                if (error || !proxy) {
+                    log(`[Podium] Failed to create proxy: ${error}`);
+                    return;
+                }
+                this._proxy = proxy;
+                this._subscribeSignals();
+                this._checkVersion();
+                this._connected = true;
+                this._callbacks.onConnectionChanged(true);
+            },
+        );
     }
 
     private _onNameVanished(): void {
+        const wasConnected = this._connected;
         this._disconnectProxy();
         this._connected = false;
         this._callbacks.onConnectionChanged(false);
+
+        if (wasConnected) {
+            Main.notify('Podium', 'Lost connection to the Podium service.');
+        }
+    }
+
+    private _checkVersion(): void {
+        if (!this._proxy) return;
+        try {
+            // The Version property is cached on the proxy
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const version = (this._proxy as any).Version as string | undefined;
+            if (!version) return;
+
+            const major = parseInt(version.split('.')[0], 10);
+            if (isNaN(major) || major !== EXPECTED_VERSION_MAJOR) {
+                Main.notify(
+                    'Podium',
+                    `Extension expects API v${EXPECTED_VERSION_MAJOR}.x but service reports v${version}. Some features may not work.`,
+                );
+            }
+        } catch (e) {
+            log(`[Podium] Version check failed: ${e}`);
+        }
     }
 
     private _subscribeSignals(): void {

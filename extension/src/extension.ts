@@ -7,6 +7,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {PodiumClient, type PodiumClientCallbacks} from './dbus.js';
 import {PodiumIndicator} from './indicator.js';
 import {QuickSwitcher} from './quickSwitcher.js';
+import {SceneState} from './types.js';
 
 export default class Podium extends Extension {
     private _indicator?: InstanceType<typeof PodiumIndicator>;
@@ -27,6 +28,7 @@ export default class Podium extends Extension {
             },
             onSceneStatusChanged: (sceneId: string, newStatus: string, message: string) => {
                 this._indicator?.updateSceneStatus(sceneId, newStatus, message);
+                this._handleSceneStatusChanged(sceneId, newStatus);
             },
             onActiveSceneChanged: (sceneId: string, sceneName: string) => {
                 this._indicator?.updateActiveScene(sceneId, sceneName);
@@ -35,11 +37,12 @@ export default class Podium extends Extension {
             onConnectionChanged: (connected: boolean) => {
                 this._indicator?.setConnected(connected);
                 if (connected) {
-                    // Sync active scene on reconnect
-                    const [activeId, activeName] = this._client!.getActiveScene();
-                    if (activeId) {
-                        this._indicator?.updateActiveScene(activeId, activeName);
-                    }
+                    this._recoverWorkspaceMap();
+                    this._client!.getActiveScene((activeId, activeName) => {
+                        if (activeId) {
+                            this._indicator?.updateActiveScene(activeId, activeName);
+                        }
+                    });
                 }
             },
         };
@@ -86,36 +89,118 @@ export default class Podium extends Extension {
     }
 
     private _handleWorkspaceSwitch(sceneId: string, sceneName: string): void {
-        if (!sceneId) {
-            return;
-        }
+        if (!sceneId) return;
 
-        const workspaceManager = global.workspace_manager;
+        const wm = global.workspace_manager;
 
-        // Check if we already track a workspace for this scene
+        // 1. Check existing map
         if (this._workspaceMap.has(sceneId)) {
             const idx = this._workspaceMap.get(sceneId)!;
-            if (idx < workspaceManager.get_n_workspaces()) {
-                const ws = workspaceManager.get_workspace_by_index(idx);
-                ws?.activate(global.get_current_time());
+            if (idx < wm.get_n_workspaces()) {
+                wm.get_workspace_by_index(idx)?.activate(global.get_current_time());
                 return;
             }
-            // Tracked index is stale, fall through to create new
             this._workspaceMap.delete(sceneId);
         }
 
-        // Find or create a workspace at the end
-        const nWorkspaces = workspaceManager.get_n_workspaces();
-        const newIdx = nWorkspaces; // append_new_workspace adds at end
-        workspaceManager.append_new_workspace(false, global.get_current_time());
+        // 2. Try to find an existing workspace named after this scene
+        const names = this._getWorkspaceNames();
+        for (let i = 0; i < names.length; i++) {
+            if (names[i] === sceneName && i < wm.get_n_workspaces()) {
+                this._workspaceMap.set(sceneId, i);
+                wm.get_workspace_by_index(i)?.activate(global.get_current_time());
+                return;
+            }
+        }
 
-        // Name the workspace
-        this._setWorkspaceName(newIdx, sceneName);
+        // 3. Find an empty (unnamed) workspace to reuse
+        for (let i = 0; i < wm.get_n_workspaces(); i++) {
+            if (!names[i] && !this._isWorkspaceMapped(i)) {
+                this._workspaceMap.set(sceneId, i);
+                this._setWorkspaceName(i, sceneName);
+                wm.get_workspace_by_index(i)?.activate(global.get_current_time());
+                return;
+            }
+        }
 
+        // 4. Create new workspace as last resort
+        wm.append_new_workspace(false, global.get_current_time());
+        const newIdx = wm.get_n_workspaces() - 1;
         this._workspaceMap.set(sceneId, newIdx);
+        this._setWorkspaceName(newIdx, sceneName);
+        wm.get_workspace_by_index(newIdx)?.activate(global.get_current_time());
+    }
 
-        const ws = workspaceManager.get_workspace_by_index(newIdx);
-        ws?.activate(global.get_current_time());
+    private _handleSceneStatusChanged(sceneId: string, newStatus: string): void {
+        if (newStatus !== SceneState.STOPPED && newStatus !== SceneState.ERROR) return;
+        if (!this._workspaceMap.has(sceneId)) return;
+
+        const idx = this._workspaceMap.get(sceneId)!;
+        this._workspaceMap.delete(sceneId);
+
+        // Clear the workspace name
+        this._setWorkspaceName(idx, '');
+
+        // Remove the workspace if it's empty (no windows)
+        const wm = global.workspace_manager;
+        if (idx < wm.get_n_workspaces()) {
+            const ws = wm.get_workspace_by_index(idx);
+            if (ws && ws.n_windows === 0 && wm.get_n_workspaces() > 1) {
+                wm.remove_workspace(ws, global.get_current_time());
+            }
+        }
+    }
+
+    private _recoverWorkspaceMap(): void {
+        this._workspaceMap.clear();
+
+        // Scan workspace names and rebuild map by querying scenes
+        // This is a best-effort recovery: we match workspace names against scene names
+        this._client!.getPlays((plays) => {
+            const allSceneNames = new Map<string, string>(); // name → sceneId
+            let pending = plays.length;
+            if (pending === 0) return;
+
+            for (const play of plays) {
+                this._client!.getScenesForPlay(play.id, (scenes) => {
+                    for (const scene of scenes) {
+                        if (scene.state === SceneState.RUNNING) {
+                            allSceneNames.set(scene.name, scene.id);
+                        }
+                    }
+                    pending--;
+                    if (pending === 0) {
+                        // All scenes loaded, match against workspace names
+                        const names = this._getWorkspaceNames();
+                        for (let i = 0; i < names.length; i++) {
+                            const sceneId = allSceneNames.get(names[i]);
+                            if (sceneId) {
+                                this._workspaceMap.set(sceneId, i);
+                            }
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private _isWorkspaceMapped(index: number): boolean {
+        for (const idx of this._workspaceMap.values()) {
+            if (idx === index) return true;
+        }
+        return false;
+    }
+
+    private _getWorkspaceNames(): string[] {
+        try {
+            const wmPrefs = new Gio.Settings({
+                schema: 'org.gnome.desktop.wm.preferences',
+            });
+            return wmPrefs.get_strv('workspace-names');
+        } catch (e) {
+            log(`[Podium] Failed to get workspace names: ${e}`);
+            return [];
+        }
     }
 
     private _setWorkspaceName(index: number, name: string): void {

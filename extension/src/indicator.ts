@@ -5,7 +5,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {type PodiumClient} from './dbus.js';
-import {type Scene, SceneState} from './types.js';
+import {type Play, type Scene, SceneState} from './types.js';
 
 const STATE_ICONS: Record<string, string> = {
     [SceneState.RUNNING]: '\u25CF',   // ●
@@ -48,77 +48,67 @@ class PodiumIndicator extends PanelMenu.Button {
     }
 
     refresh(): void {
-        (this.menu as PopupMenu.PopupMenu).removeAll();
+        const menu = this.menu as PopupMenu.PopupMenu;
+        menu.removeAll();
 
         if (!this._client.connected) {
             this._addDisconnectedMenu();
             return;
         }
 
-        // Active scene section
-        if (this._activeSceneId) {
-            const activeItem = new PopupMenu.PopupMenuItem(
-                `\u25CF ${this._activeSceneName}`,
-                {reactive: false},
-            );
-            (this.menu as PopupMenu.PopupMenu).addMenuItem(activeItem);
+        // Show loading placeholder while async data arrives
+        menu.addMenuItem(new PopupMenu.PopupMenuItem('Loading\u2026', {reactive: false}));
 
-            const stopItem = new PopupMenu.PopupMenuItem('Stop Scene');
-            stopItem.connect('activate', () => {
-                this._client.stopScene(this._activeSceneId);
-            });
-            (this.menu as PopupMenu.PopupMenu).addMenuItem(stopItem);
+        this._client.getPlays((plays) => {
+            menu.removeAll();
 
-            (this.menu as PopupMenu.PopupMenu).addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        }
+            // Active scene section
+            if (this._activeSceneId) {
+                const activeItem = new PopupMenu.PopupMenuItem(
+                    `\u25CF ${this._activeSceneName}`,
+                    {reactive: false},
+                );
+                menu.addMenuItem(activeItem);
 
-        // Play/Scene hierarchy
-        const plays = this._client.getPlays();
-        for (const play of plays) {
-            const subMenu = new PopupMenu.PopupSubMenuMenuItem(play.name);
-            const scenes = this._client.getScenesForPlay(play.id);
+                const stopItem = new PopupMenu.PopupMenuItem('Stop Scene');
+                stopItem.connect('activate', () => {
+                    this._client.stopScene(this._activeSceneId);
+                });
+                menu.addMenuItem(stopItem);
 
-            for (const scene of scenes) {
-                const stateIndicator = STATE_ICONS[scene.state] ?? '';
-                const label = stateIndicator ? `${scene.name}  ${stateIndicator}` : scene.name;
-                const item = new PopupMenu.PopupMenuItem(label);
-
-                // Style based on state
-                if (scene.state === SceneState.RUNNING) {
-                    item.add_style_class_name('podium-scene-running');
-                } else if (scene.state === SceneState.ERROR) {
-                    item.add_style_class_name('podium-scene-error');
-                }
-
-                // Disable items in transitional states
-                if (scene.state === SceneState.STARTING ||
-                    scene.state === SceneState.STOPPING ||
-                    scene.state === SceneState.UPDATING) {
-                    item.setSensitive(false);
-                }
-
-                item.connect('activate', () => this._onSceneActivated(scene));
-                subMenu.menu.addMenuItem(item);
+                menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
             }
 
-            (this.menu as PopupMenu.PopupMenu).addMenuItem(subMenu);
-        }
+            // Fetch scenes for all plays in parallel, populate as results arrive
+            this._buildPlaySections(menu, plays);
 
-        // Dashboard launcher
-        (this.menu as PopupMenu.PopupMenu).addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-
-        const dashboardItem = new PopupMenu.PopupMenuItem('Open Podium Dashboard');
-        dashboardItem.connect('activate', () => this._launchDashboard());
-        (this.menu as PopupMenu.PopupMenu).addMenuItem(dashboardItem);
+            // Footer
+            menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+            const dashboardItem = new PopupMenu.PopupMenuItem('Open Podium Dashboard');
+            dashboardItem.connect('activate', () => this._launchDashboard());
+            menu.addMenuItem(dashboardItem);
+        });
     }
 
     updateSceneStatus(sceneId: string, status: string, _message: string): void {
-        // For targeted updates we just refresh the full menu.
-        // A scene-level patch would be more efficient but the menu is small.
         if (sceneId === this._activeSceneId) {
+            this._clearStateClasses();
+
+            if (status === SceneState.STARTING || status === SceneState.STOPPING) {
+                this.add_style_class_name('podium-transitioning');
+            } else if (status === SceneState.RUNNING) {
+                this.add_style_class_name('podium-running');
+            } else if (status === SceneState.ERROR) {
+                this.add_style_class_name('podium-error');
+            }
+
             if (status === SceneState.STOPPED || status === SceneState.ERROR) {
                 this._activeSceneId = '';
                 this._activeSceneName = '';
+                this._label.set_text('Podium');
+                if (status === SceneState.STOPPED) {
+                    this._clearStateClasses();
+                }
             }
         }
         this.refresh();
@@ -128,13 +118,12 @@ class PodiumIndicator extends PanelMenu.Button {
         this._activeSceneId = sceneId;
         this._activeSceneName = sceneName;
 
+        this._clearStateClasses();
         if (sceneId) {
             this._label.set_text(sceneName);
-            this._clearStateClasses();
             this.add_style_class_name('podium-running');
         } else {
             this._label.set_text('Podium');
-            this._clearStateClasses();
         }
         this.refresh();
     }
@@ -150,6 +139,40 @@ class PodiumIndicator extends PanelMenu.Button {
         this.refresh();
     }
 
+    private _buildPlaySections(menu: PopupMenu.PopupMenu, plays: Play[]): void {
+        for (const play of plays) {
+            const subMenu = new PopupMenu.PopupSubMenuMenuItem(play.name);
+            // Add a loading placeholder in the submenu
+            const loadingItem = new PopupMenu.PopupMenuItem('Loading\u2026', {reactive: false});
+            subMenu.menu.addMenuItem(loadingItem);
+            menu.addMenuItem(subMenu);
+
+            this._client.getScenesForPlay(play.id, (scenes) => {
+                subMenu.menu.removeAll();
+                for (const scene of scenes) {
+                    const stateIndicator = STATE_ICONS[scene.state] ?? '';
+                    const label = stateIndicator ? `${scene.name}  ${stateIndicator}` : scene.name;
+                    const item = new PopupMenu.PopupMenuItem(label);
+
+                    if (scene.state === SceneState.RUNNING) {
+                        item.add_style_class_name('podium-scene-running');
+                    } else if (scene.state === SceneState.ERROR) {
+                        item.add_style_class_name('podium-scene-error');
+                    }
+
+                    if (scene.state === SceneState.STARTING ||
+                        scene.state === SceneState.STOPPING ||
+                        scene.state === SceneState.UPDATING) {
+                        item.setSensitive(false);
+                    }
+
+                    item.connect('activate', () => this._onSceneActivated(scene));
+                    subMenu.menu.addMenuItem(item);
+                }
+            });
+        }
+    }
+
     private _onSceneActivated(scene: Scene): void {
         switch (scene.state) {
             case SceneState.STOPPED:
@@ -163,26 +186,36 @@ class PodiumIndicator extends PanelMenu.Button {
     }
 
     private _addDisconnectedMenu(): void {
-        const item = new PopupMenu.PopupMenuItem('Podium is not running', {reactive: false});
-        (this.menu as PopupMenu.PopupMenu).addMenuItem(item);
+        const menu = this.menu as PopupMenu.PopupMenu;
 
-        (this.menu as PopupMenu.PopupMenu).addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        const item = new PopupMenu.PopupMenuItem('Podium is not running', {reactive: false});
+        menu.addMenuItem(item);
+
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         const dashboardItem = new PopupMenu.PopupMenuItem('Open Podium Dashboard');
         dashboardItem.connect('activate', () => this._launchDashboard());
-        (this.menu as PopupMenu.PopupMenu).addMenuItem(dashboardItem);
+        menu.addMenuItem(dashboardItem);
     }
 
     private _launchDashboard(): void {
         try {
-            const ctx = global.create_app_launch_context(0, -1);
-            const appInfo = Gio.AppInfo.create_from_commandline(
-                'podium',
-                'Podium',
-                Gio.AppInfoCreateFlags.NONE,
-            );
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            appInfo.launch([], ctx as any);
+            const appInfo = Gio.DesktopAppInfo.new('io.github.philippedev101.Podium.desktop');
+            if (appInfo) {
+                const ctx = global.create_app_launch_context(0, -1);
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                appInfo.launch([], ctx as any);
+            } else {
+                log('[Podium] Desktop file not found, falling back to command');
+                const fallback = Gio.AppInfo.create_from_commandline(
+                    'podium',
+                    'Podium',
+                    Gio.AppInfoCreateFlags.NONE,
+                );
+                const ctx = global.create_app_launch_context(0, -1);
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                fallback.launch([], ctx as any);
+            }
         } catch (e) {
             log(`[Podium] Failed to launch dashboard: ${e}`);
         }
