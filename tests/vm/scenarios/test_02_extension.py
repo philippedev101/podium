@@ -1,57 +1,98 @@
-"""Scenario 2: Verify GNOME Shell extension is loaded and functional."""
+"""T1.2 — CLI Import/Export Roundtrip.
 
+Creates a fully configured scene, exports to YAML, deletes, reimports,
+and verifies all configuration survives the roundtrip.
+"""
+
+import json
 import sys
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent.parent))
 
-from helpers.gui import press_key, screenshot, wait_for_window
 from helpers.vm import run_in_vm
+
+CLI = "cd ~/podium && .venv/bin/python -m cli.main"
 
 
 def run() -> dict:
-    """Run scenario 2. Returns a result dict."""
-    results = {"name": "02_extension", "steps": [], "passed": True}
+    results = {"name": "T1.2_import_export", "steps": [], "passed": True}
 
     def step(name: str, passed: bool, detail: str = "") -> None:
         results["steps"].append({"name": name, "passed": passed, "detail": detail})
         if not passed:
             results["passed"] = False
 
-    # 1. Check extension is enabled
-    result = run_in_vm("gnome-extensions info podium@philippedev101")
-    is_enabled = "ENABLED" in result.stdout.upper() or "State: ACTIVE" in result.stdout
-    step("Extension is enabled", is_enabled, result.stdout[:200])
+    # 1. Create a fully configured scene
+    r = run_in_vm(f"{CLI} scene create 'export-test' --image debian:12")
+    step("Create scene", r.returncode == 0, r.stderr[:200])
 
-    # 2. Check extension has no errors
-    has_error = "error" in result.stdout.lower() and "State: ERROR" in result.stdout
-    step("Extension has no errors", not has_error, result.stdout[:200])
+    r = run_in_vm(f"{CLI} scene add-app 'export-test' --name firefox")
+    step("Add firefox", r.returncode == 0, r.stderr[:200])
 
-    # 3. Screenshot: GNOME Shell with extension indicator
-    screenshot("02_extension_panel")
-    step("Panel screenshot captured", True)
+    r = run_in_vm(f"{CLI} scene add-app 'export-test' --name git")
+    step("Add git", r.returncode == 0, r.stderr[:200])
 
-    # 4. Test quick switcher hotkey (Super+P)
-    press_key("super+p")
-    import time
+    r = run_in_vm(f"{CLI} scene set-env 'export-test' --key EDITOR --value vim")
+    step("Set EDITOR env", r.returncode == 0, r.stderr[:200])
 
-    time.sleep(2)
+    # 2. Capture original state
+    r = run_in_vm(f"{CLI} scene status 'export-test' --json")
+    try:
+        original = json.loads(r.stdout)
+        step("Get original status", True)
+    except (json.JSONDecodeError, KeyError) as e:
+        step("Get original status", False, str(e))
+        original = {}
 
-    # 5. Check if quick switcher appeared (look for its window)
-    wait_for_window("Podium", timeout=5)
-    step("Quick switcher responds to hotkey", True, "Hotkey sent (visual verification needed)")
+    # 3. Export
+    r = run_in_vm(f"{CLI} scene export 'export-test' --output /tmp/export-test.yml")
+    step("Export to YAML", r.returncode == 0, r.stderr[:200])
 
-    # 6. Dismiss with Escape
-    press_key("Escape")
-    time.sleep(1)
+    r = run_in_vm("test -f /tmp/export-test.yml && echo exists")
+    step("YAML file exists", "exists" in r.stdout)
 
-    # 7. Screenshot after dismiss
-    screenshot("02_after_switcher")
-    step("Post-switcher screenshot captured", True)
+    # 4. Delete original
+    r = run_in_vm(f"{CLI} scene delete 'export-test' --yes")
+    step("Delete original", r.returncode == 0, r.stderr[:200])
+
+    # 5. Reimport
+    r = run_in_vm(f"{CLI} scene import /tmp/export-test.yml")
+    step("Import from YAML", r.returncode == 0, r.stderr[:200])
+
+    # 6. Verify reimported scene matches original
+    r = run_in_vm(f"{CLI} scene status 'export-test' --json")
+    try:
+        reimported = json.loads(r.stdout)
+        step("Get reimported status", True)
+
+        # Compare key fields
+        step(
+            "Name matches",
+            reimported.get("name") == original.get("name"),
+            f"{reimported.get('name')} vs {original.get('name')}",
+        )
+        step(
+            "Image matches",
+            reimported.get("image") == original.get("image"),
+            f"{reimported.get('image')} vs {original.get('image')}",
+        )
+
+        orig_apps = {a["id"] for a in original.get("applications", [])}
+        new_apps = {a["id"] for a in reimported.get("applications", [])}
+        step("Apps match", orig_apps == new_apps, f"{orig_apps} vs {new_apps}")
+
+        orig_env = original.get("environment_variables", {})
+        new_env = reimported.get("environment_variables", {})
+        step("Env vars match", orig_env == new_env, f"{orig_env} vs {new_env}")
+    except (json.JSONDecodeError, KeyError) as e:
+        step("Get reimported status", False, str(e))
+
+    # 7. Clean up
+    run_in_vm(f"{CLI} scene delete 'export-test' --yes")
+    run_in_vm("rm -f /tmp/export-test.yml")
 
     return results
 
 
 if __name__ == "__main__":
-    import json
-
     print(json.dumps(run(), indent=2))

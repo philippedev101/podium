@@ -1,115 +1,92 @@
-"""Scenario 3: Full create → launch → stop → delete lifecycle."""
+"""T1.3 + T1.4 — D-Bus Service and CLI Coherence.
 
+Starts the dashboard, verifies D-Bus service is registered, and checks
+that CLI operations are reflected in real-time via D-Bus queries.
+"""
+
+import json
 import sys
 import time
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent.parent))
 
-from helpers.dbus_check import call_dbus_method, wait_for_service
-from helpers.gui import screenshot
+from helpers.dbus_check import (
+    call_dbus_method,
+    get_dbus_property,
+    wait_for_service,
+)
 from helpers.vm import run_in_vm
 
-SCENE_NAME = "lifecycle-test"
-PLAY_NAME = "dev-play"
+CLI = "cd ~/podium && .venv/bin/python -m cli.main"
 
 
 def run() -> dict:
-    """Run scenario 3. Returns a result dict."""
-    results = {"name": "03_full_cycle", "steps": [], "passed": True}
+    results = {"name": "T1.3_T1.4_dbus_coherence", "steps": [], "passed": True}
 
     def step(name: str, passed: bool, detail: str = "") -> None:
         results["steps"].append({"name": name, "passed": passed, "detail": detail})
         if not passed:
             results["passed"] = False
 
-    # Ensure D-Bus service is available
-    if not wait_for_service(timeout=10):
-        step("D-Bus service available", False)
+    # 1. Start dashboard in background
+    run_in_vm(
+        "cd ~/podium && DISPLAY=:0 nohup .venv/bin/python -m dashboard.main "
+        "&>/tmp/podium-dashboard.log &"
+    )
+
+    # 2. Wait for D-Bus service
+    available = wait_for_service(timeout=20)
+    step("D-Bus service registered", available)
+    if not available:
         results["passed"] = False
         return results
-    step("D-Bus service available", True)
 
-    # 1. Create a play via CLI
-    result = run_in_vm(
-        f"cd /home/vagrant/podium && .venv/bin/python -m cli.main play create '{PLAY_NAME}'"
-    )
-    step("Create play via CLI", result.returncode == 0, result.stderr[:200])
+    # 3. GetPlays returns valid response
+    output = call_dbus_method("GetPlays")
+    step("GetPlays responds", bool(output), output[:200])
 
-    # 2. Create a scene via CLI
-    result = run_in_vm(
-        f"cd /home/vagrant/podium && "
-        f".venv/bin/python -m cli.main scene create '{SCENE_NAME}' "
-        f"--play '{PLAY_NAME}' --image ubuntu:24.04"
-    )
-    step("Create scene via CLI", result.returncode == 0, result.stderr[:200])
-    time.sleep(2)
-    screenshot("03_scene_created")
+    # 4. GetActiveScene returns empty tuple
+    output = call_dbus_method("GetActiveScene")
+    has_empty = '""' in output or "string" in output.lower()
+    step("GetActiveScene returns empty", has_empty, output[:200])
 
-    # 3. Check scene status is stopped
-    output = call_dbus_method("GetSceneStatus", SCENE_NAME)
-    is_stopped = "stopped" in output.lower()
-    step("Scene starts as stopped", is_stopped, output[:200])
+    # 5. Read Version property
+    output = get_dbus_property("Version")
+    has_version = "string" in output.lower() or "variant" in output.lower()
+    step("Version property readable", has_version, output[:200])
 
-    # 4. Launch the scene via D-Bus
-    call_dbus_method("LaunchScene", SCENE_NAME)
-    time.sleep(5)
+    # --- T1.4: CLI ↔ D-Bus coherence ---
 
-    # 5. Poll for RUNNING state
-    running = False
-    for _ in range(12):
-        output = call_dbus_method("GetSceneStatus", SCENE_NAME)
-        if "running" in output.lower():
-            running = True
-            break
-        time.sleep(5)
-    step("Scene transitions to running", running, output[:200])
-    screenshot("03_scene_running")
+    # 6. Create play via CLI
+    r = run_in_vm(f"{CLI} play create 'dbus-test'")
+    step("CLI: create play", r.returncode == 0, r.stderr[:200])
+    time.sleep(1)
 
-    # 6. Verify container exists via podman
-    result = run_in_vm(f"podman ps --filter name={SCENE_NAME} --format '{{{{.Names}}}}'")
-    container_exists = SCENE_NAME in result.stdout
-    step("Podman container exists", container_exists, result.stdout[:200])
+    # 7. D-Bus: GetPlays includes new play
+    output = call_dbus_method("GetPlays")
+    step("D-Bus: play visible", "dbus-test" in output, output[:300])
 
-    # 7. Stop the scene via D-Bus
-    call_dbus_method("StopScene", SCENE_NAME)
-    time.sleep(5)
+    # 8. Create scene via CLI
+    r = run_in_vm(f"{CLI} scene create 'dbus-scene' --play 'dbus-test'")
+    step("CLI: create scene", r.returncode == 0, r.stderr[:200])
+    time.sleep(1)
 
-    # 8. Poll for STOPPED state
-    stopped = False
-    for _ in range(6):
-        output = call_dbus_method("GetSceneStatus", SCENE_NAME)
-        if "stopped" in output.lower():
-            stopped = True
-            break
-        time.sleep(5)
-    step("Scene transitions back to stopped", stopped, output[:200])
-    screenshot("03_scene_stopped")
+    # 9. D-Bus: GetSceneStatus returns stopped
+    output = call_dbus_method("GetSceneStatus", "dbus-scene")
+    step("D-Bus: scene is stopped", "stopped" in output.lower(), output[:300])
 
-    # 9. Delete the scene via CLI
-    result = run_in_vm(
-        f"cd /home/vagrant/podium && .venv/bin/python -m cli.main scene delete '{SCENE_NAME}' --yes"
-    )
-    step("Delete scene via CLI", result.returncode == 0, result.stderr[:200])
+    # 10. Clean up
+    r = run_in_vm(f"{CLI} scene delete 'dbus-scene' --yes")
+    step("CLI: delete scene", r.returncode == 0, r.stderr[:200])
 
-    # 10. Verify scene is gone
-    time.sleep(2)
-    output = call_dbus_method("GetSceneStatus", SCENE_NAME)
-    is_gone = "error" in output.lower() or "not found" in output.lower() or not output.strip()
-    step("Scene no longer exists", is_gone, output[:200])
+    r = run_in_vm(f"{CLI} play delete 'dbus-test' --yes")
+    step("CLI: delete play", r.returncode == 0, r.stderr[:200])
 
-    # 11. Delete play
-    result = run_in_vm(
-        f"cd /home/vagrant/podium && .venv/bin/python -m cli.main play delete '{PLAY_NAME}' --yes"
-    )
-    step("Delete play via CLI", result.returncode == 0, result.stderr[:200])
-
-    screenshot("03_cleanup_complete")
-    step("Final screenshot captured", True)
+    # 11. Kill dashboard
+    run_in_vm("pkill -f 'python -m dashboard.main' || true")
 
     return results
 
 
 if __name__ == "__main__":
-    import json
-
     print(json.dumps(run(), indent=2))

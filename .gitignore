@@ -29,3 +29,9 @@ src/dashboard/podium.gresource
 tests/vm/screenshots/
 tests/vm/test-report.json
 tests/vm/.vagrant/
+tests/vm/vm_key
+tests/vm/vm_key.pub
+tests/vm/*.qcow2
+tests/vm/*.img
+tests/vm/*.iso
+tests/vm/cloud-init-*.yaml

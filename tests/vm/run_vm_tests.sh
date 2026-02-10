@@ -1,52 +1,131 @@
 #!/bin/bash
 # Top-level entry point for VM integration tests.
-# Usage: ./run_vm_tests.sh
+#
+# Usage:
+#   ./run_vm_tests.sh              # Full run (create VM, run all tiers, collect results)
+#   ./run_vm_tests.sh --tier 1     # Only headless tests
+#   ./run_vm_tests.sh --provision  # Re-provision existing VM
+#   ./run_vm_tests.sh --destroy    # Destroy the VM
 #
 # Prerequisites:
-#   - vagrant (with vagrant-libvirt plugin)
-#   - libvirt/qemu
-#   - ~10 minutes for first run (VM provisioning)
+#   - libvirt + QEMU (virsh, virt-install, qemu-img on PATH)
+#   - cloud-localds or genisoimage (for cloud-init ISO)
+#   - ~10 minutes for first run (cloud image download + provisioning)
 set -euo pipefail
 
 cd "$(dirname "$0")"
+PROJECT_ROOT="$(cd ../.. && pwd)"
+
+TIER_ARG=""
+PROVISION_ONLY=false
+DESTROY_ONLY=false
+
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --tier) TIER_ARG="--tier $2"; shift 2;;
+        --provision) PROVISION_ONLY=true; shift;;
+        --destroy) DESTROY_ONLY=true; shift;;
+        --skip-containers) TIER_ARG="$TIER_ARG --skip-containers"; shift;;
+        *) echo "Unknown option: $1"; exit 1;;
+    esac
+done
+
+if $DESTROY_ONLY; then
+    echo "=== Destroying VM ==="
+    python3 -c "
+import sys; sys.path.insert(0, '.')
+from helpers.vm import destroy_vm
+destroy_vm()
+print('VM destroyed.')
+"
+    exit 0
+fi
+
+# Check prerequisites
+for cmd in virsh virt-install qemu-img curl rsync ssh; do
+    if ! command -v "$cmd" &>/dev/null; then
+        echo "ERROR: '$cmd' not found. Install libvirt/QEMU tools."
+        exit 1
+    fi
+done
 
 echo "=== Creating/starting VM ==="
-vagrant up
+python3 -c "
+import sys; sys.path.insert(0, '.')
+from helpers.vm import create_vm, is_vm_running, wait_for_ssh
+if is_vm_running():
+    print('VM already running')
+else:
+    create_vm()
+print('Waiting for SSH...')
+if wait_for_ssh(timeout=300):
+    print('SSH ready!')
+else:
+    print('ERROR: SSH timeout'); sys.exit(1)
+"
 
-echo "=== Rebooting VM to start GNOME session ==="
-vagrant reload
-sleep 30  # Wait for GNOME session to fully start
+echo "=== Syncing project to VM ==="
+python3 -c "
+import sys; sys.path.insert(0, '.')
+from helpers.vm import copy_to_vm
+copy_to_vm('$PROJECT_ROOT', '/home/podium/podium')
+"
 
-echo "=== Enabling GNOME Shell extension ==="
-vagrant ssh -c "gnome-extensions enable podium@philippedev101 2>/dev/null || true"
-sleep 5
+echo "=== Setting up Podium in VM ==="
+python3 -c "
+import sys; sys.path.insert(0, '.')
+from helpers.vm import run_in_vm
+# Install uv and sync deps
+r = run_in_vm('curl -LsSf https://astral.sh/uv/install.sh | sh', timeout=120)
+print(r.stdout[-200:] if r.stdout else '')
+r = run_in_vm('cd ~/podium && ~/.local/bin/uv sync', timeout=300)
+print(r.stdout[-200:] if r.stdout else '')
+if r.returncode != 0:
+    print('STDERR:', r.stderr[-500:]); sys.exit(1)
+# Compile GResources
+r = run_in_vm('cd ~/podium/src && glib-compile-resources --sourcedir=. dashboard/podium.gresource.xml')
+print('GResources:', 'OK' if r.returncode == 0 else r.stderr[:200])
+"
+
+if $PROVISION_ONLY; then
+    echo "=== Provisioning complete ==="
+    exit 0
+fi
 
 echo "=== Running test scenarios ==="
-vagrant ssh -c "cd /home/vagrant/podium && .venv/bin/python tests/vm/test_runner.py"
+python3 -c "
+import sys; sys.path.insert(0, '.')
+from helpers.vm import run_in_vm
+r = run_in_vm(
+    'cd ~/podium && .venv/bin/python tests/vm/test_runner.py $TIER_ARG',
+    timeout=600,
+)
+print(r.stdout)
+if r.stderr:
+    print('STDERR:', r.stderr[-500:])
+sys.exit(r.returncode)
+"
 RESULT=$?
 
 echo "=== Collecting results ==="
 mkdir -p screenshots
-vagrant ssh -c "cat /tmp/podium-test-report.json" > test-report.json 2>/dev/null || true
-vagrant scp :~/podium/tests/vm/screenshots/* screenshots/ 2>/dev/null || true
+python3 -c "
+import sys; sys.path.insert(0, '.')
+from helpers.vm import copy_from_vm
+from pathlib import Path
+copy_from_vm('/tmp/podium-test-report.json', Path('test-report.json'))
+" 2>/dev/null || true
 
-echo ""
 if [ -f test-report.json ]; then
-    echo "Report saved to: tests/vm/test-report.json"
-    cat test-report.json
+    echo ""
+    echo "Report:"
+    python3 -m json.tool test-report.json 2>/dev/null || cat test-report.json
 fi
 
 echo ""
 echo "Screenshots saved to: tests/vm/screenshots/"
 
 echo ""
-read -p "Destroy VM? [y/N] " -n 1 -r
-echo
-if [[ $REPLY =~ ^[Yy]$ ]]; then
-    vagrant destroy -f
-    echo "VM destroyed."
-else
-    echo "VM kept running. Destroy later with: cd tests/vm && vagrant destroy -f"
-fi
+echo "VM is still running. To destroy: ./run_vm_tests.sh --destroy"
 
 exit $RESULT
