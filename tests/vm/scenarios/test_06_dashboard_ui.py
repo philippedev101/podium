@@ -15,7 +15,7 @@ from helpers.dbus_check import wait_for_service
 from helpers.gui import press_key, screenshot, wait_for_window
 from helpers.vm import run_in_vm
 
-CLI = "cd ~/podium && .venv/bin/python -m cli.main"
+CLI = "cd ~/podium && PYTHONPATH=src .venv/bin/python -m cli"
 
 
 def run() -> dict:
@@ -28,7 +28,7 @@ def run() -> dict:
 
     # 1. Launch dashboard
     run_in_vm(
-        "cd ~/podium && DISPLAY=:0 nohup .venv/bin/python -m dashboard.main "
+        "cd ~/podium && DISPLAY=:0 PYTHONPATH=src nohup .venv/bin/python -m dashboard "
         "&>/tmp/podium-dashboard.log &"
     )
 
@@ -84,11 +84,11 @@ def run() -> dict:
     time.sleep(1)
 
     # 11. Verify it exited
-    r = run_in_vm("pgrep -f 'python -m dashboard.main'")
+    r = run_in_vm("pgrep -f 'python -m dashboard'")
     step("Dashboard exited cleanly", r.returncode != 0)
 
     # Force kill if still running
-    run_in_vm("pkill -f 'python -m dashboard.main' || true")
+    run_in_vm("pkill -f 'python -m dashboard' || true")
 
     return results
 

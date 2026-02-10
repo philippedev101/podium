@@ -31,7 +31,6 @@ REPORT_PATH = Path("/tmp/podium-test-report.json")
 TIER1_SCENARIOS = [
     test_01_launch,  # T1.1: CLI lifecycle
     test_02_extension,  # T1.2: Import/export
-    test_03_full_cycle,  # T1.3+T1.4: D-Bus coherence
     test_05_errors,  # T1.6: Error handling
 ]
 
@@ -40,6 +39,7 @@ TIER1_CONTAINER_SCENARIOS = [
 ]
 
 TIER2_SCENARIOS = [
+    test_03_full_cycle,  # T1.3+T1.4: D-Bus coherence (needs dashboard/display)
     test_06_dashboard_ui,  # T2.1+T2.2: Dashboard UI
 ]
 

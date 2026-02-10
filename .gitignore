@@ -35,3 +35,4 @@ tests/vm/*.qcow2
 tests/vm/*.img
 tests/vm/*.iso
 tests/vm/cloud-init-*.yaml
+tests/vm/qemu.pid

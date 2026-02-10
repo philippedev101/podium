@@ -10,7 +10,7 @@ sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent.parent))
 
 from helpers.vm import run_in_vm
 
-CLI = "cd ~/podium && .venv/bin/python -m cli.main"
+CLI = "cd ~/podium && PYTHONPATH=src .venv/bin/python -m cli"
 
 
 def run() -> dict:

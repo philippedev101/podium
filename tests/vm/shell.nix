@@ -2,9 +2,7 @@
 
 pkgs.mkShell {
   buildInputs = with pkgs; [
-    # VM management
-    libvirt
-    virt-manager
+    # VM (QEMU with KVM)
     qemu
 
     # Cloud-init ISO creation
@@ -18,11 +16,10 @@ pkgs.mkShell {
 
   shellHook = ''
     echo "Podium VM test environment"
-    echo "  - mkisofs:       $(which mkisofs 2>/dev/null || echo 'not found')"
-    echo "  - cloud-localds: $(which cloud-localds 2>/dev/null || echo 'not found')"
-    echo "  - virt-install:  $(which virt-install 2>/dev/null || echo 'not found')"
+    echo "  - qemu:           $(qemu-system-x86_64 --version 2>/dev/null | head -1)"
+    echo "  - mkisofs:        $(which mkisofs 2>/dev/null || echo 'not found')"
+    echo "  - cloud-localds:  $(which cloud-localds 2>/dev/null || echo 'not found')"
     echo ""
-    echo "Make sure libvirtd is running: sudo systemctl start libvirtd"
-    echo "Then run: ./run_vm_tests.sh"
+    echo "Run: ./run_vm_tests.sh"
   '';
 }

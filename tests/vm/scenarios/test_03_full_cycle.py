@@ -17,7 +17,7 @@ from helpers.dbus_check import (
 )
 from helpers.vm import run_in_vm
 
-CLI = "cd ~/podium && .venv/bin/python -m cli.main"
+CLI = "cd ~/podium && PYTHONPATH=src .venv/bin/python -m cli"
 
 
 def run() -> dict:
@@ -30,7 +30,7 @@ def run() -> dict:
 
     # 1. Start dashboard in background
     run_in_vm(
-        "cd ~/podium && DISPLAY=:0 nohup .venv/bin/python -m dashboard.main "
+        "cd ~/podium && DISPLAY=:0 PYTHONPATH=src nohup .venv/bin/python -m dashboard "
         "&>/tmp/podium-dashboard.log &"
     )
 
@@ -83,7 +83,7 @@ def run() -> dict:
     step("CLI: delete play", r.returncode == 0, r.stderr[:200])
 
     # 11. Kill dashboard
-    run_in_vm("pkill -f 'python -m dashboard.main' || true")
+    run_in_vm("pkill -f 'python -m dashboard' || true")
 
     return results
 

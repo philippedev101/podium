@@ -1,6 +1,7 @@
-"""VM lifecycle management via libvirt (virt-install + cloud-init).
+"""VM lifecycle management via QEMU (user-mode, no root needed).
 
-No Vagrant dependency — uses Ubuntu cloud images directly.
+Uses Ubuntu cloud images with cloud-init for automatic provisioning.
+SSH port-forwarded to localhost:2222 for host access.
 """
 
 import subprocess
@@ -12,6 +13,7 @@ VM_NAME = "podium-test"
 CLOUD_IMAGE_URL = "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
 CLOUD_IMAGE_PATH = VM_DIR / "noble-server-cloudimg-amd64.img"
 VM_DISK_PATH = VM_DIR / "podium-test.qcow2"
+PID_FILE = VM_DIR / "qemu.pid"
 DISK_SIZE_GB = 20
 
 # SSH key for passwordless access to the VM
@@ -177,40 +179,45 @@ def create_vm() -> None:
             ]
         )
 
-    # Launch VM with virt-install
+    # Launch VM with QEMU directly (user-mode, no root needed)
     _run(
         [
-            "virt-install",
-            "--name",
-            VM_NAME,
-            "--memory",
+            "qemu-system-x86_64",
+            "-enable-kvm",
+            "-m",
             "4096",
-            "--vcpus",
+            "-smp",
             "2",
-            "--disk",
-            f"path={VM_DISK_PATH},format=qcow2",
-            "--disk",
-            f"path={ci_iso},device=cdrom",
-            "--os-variant",
-            "ubuntu24.04",
-            "--graphics",
-            "spice",
-            "--video",
-            "virtio",
-            "--network",
-            f"user,hostfwd=tcp::{SSH_PORT}-:22",
-            "--noautoconsole",
-            "--import",
+            "-drive",
+            f"file={VM_DISK_PATH},format=qcow2,if=virtio",
+            "-cdrom",
+            str(ci_iso),
+            "-netdev",
+            f"user,id=net0,hostfwd=tcp::{SSH_PORT}-:22",
+            "-device",
+            "virtio-net-pci,netdev=net0",
+            "-pidfile",
+            str(PID_FILE),
+            "-display",
+            "none",
+            "-serial",
+            "null",
+            "-daemonize",
         ]
     )
 
 
 def destroy_vm() -> None:
-    """Destroy the VM and clean up disk images."""
-    _run(["virsh", "destroy", VM_NAME], check=False)
-    _run(["virsh", "undefine", VM_NAME, "--remove-all-storage"], check=False)
+    """Kill the QEMU process and clean up disk images."""
+    if PID_FILE.exists():
+        try:
+            pid = int(PID_FILE.read_text().strip())
+            _run(["kill", str(pid)], check=False)
+        except (ValueError, OSError):
+            pass
     for f in [
         VM_DISK_PATH,
+        PID_FILE,
         VM_DIR / "cloud-init.iso",
         VM_DIR / "cloud-init-user-data.yaml",
         VM_DIR / "cloud-init-meta-data.yaml",
@@ -220,9 +227,15 @@ def destroy_vm() -> None:
 
 
 def is_vm_running() -> bool:
-    """Check if the VM is running."""
-    result = _run(["virsh", "domstate", VM_NAME], check=False)
-    return "running" in result.stdout.lower()
+    """Check if the QEMU process is running."""
+    if not PID_FILE.exists():
+        return False
+    try:
+        pid = int(PID_FILE.read_text().strip())
+        _run(["kill", "-0", str(pid)])
+        return True
+    except (ValueError, subprocess.CalledProcessError, OSError):
+        return False
 
 
 def wait_for_ssh(timeout: int = 300) -> bool:

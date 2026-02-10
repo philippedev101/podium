@@ -42,12 +42,20 @@ print('VM destroyed.')
 fi
 
 # Check prerequisites
-for cmd in virsh virt-install qemu-img curl rsync ssh; do
+for cmd in qemu-system-x86_64 qemu-img curl rsync ssh; do
     if ! command -v "$cmd" &>/dev/null; then
-        echo "ERROR: '$cmd' not found. Install libvirt/QEMU tools."
+        echo "ERROR: '$cmd' not found. Run: nix-shell shell.nix"
         exit 1
     fi
 done
+
+# Need at least one ISO creation tool
+if ! command -v cloud-localds &>/dev/null && \
+   ! command -v genisoimage &>/dev/null && \
+   ! command -v mkisofs &>/dev/null; then
+    echo "ERROR: No ISO creation tool found. Run: nix-shell shell.nix"
+    exit 1
+fi
 
 echo "=== Creating/starting VM ==="
 python3 -c "
