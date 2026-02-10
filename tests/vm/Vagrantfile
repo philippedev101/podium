@@ -1,9 +1,9 @@
 # -*- mode: ruby -*-
-# Fedora GNOME VM for Podium integration testing.
+# Ubuntu 24.04 GNOME VM for Podium integration testing.
 # Requires: vagrant + libvirt provider (vagrant-libvirt plugin).
 
 Vagrant.configure("2") do |config|
-  config.vm.box = "fedora/41-cloud-base"
+  config.vm.box = "bento/ubuntu-24.04"
   config.vm.hostname = "podium-test"
 
   config.vm.provider :libvirt do |lv|

@@ -1,21 +1,24 @@
 #!/bin/bash
-# Provision the Fedora VM with GNOME desktop, Podman, Distrobox, and Podium.
+# Provision the Ubuntu 24.04 VM with GNOME desktop, Podman, Distrobox, and Podium.
 set -euo pipefail
 
+export DEBIAN_FRONTEND=noninteractive
+
 echo "=== Installing GNOME desktop and dependencies ==="
-dnf install -y --setopt=install_weak_deps=False \
-    gnome-shell gnome-session gdm \
+apt-get update
+apt-get install -y --no-install-recommends \
+    gnome-shell gnome-session gdm3 \
     podman distrobox \
-    xdotool scrot xdg-utils dbus-tools \
-    python3 python3-pip python3-gobject gtk4 libadwaita \
-    glib2-devel  # for glib-compile-resources
+    xdotool scrot xdg-utils dbus-x11 \
+    python3 python3-pip python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
+    libglib2.0-dev-bin  # for glib-compile-resources
 
 echo "=== Setting graphical target ==="
 systemctl set-default graphical.target
 
 echo "=== Enabling GDM auto-login for vagrant user ==="
-mkdir -p /etc/gdm
-cat > /etc/gdm/custom.conf <<'GDMCONF'
+mkdir -p /etc/gdm3
+cat > /etc/gdm3/custom.conf <<'GDMCONF'
 [daemon]
 AutomaticLoginEnable=True
 AutomaticLogin=vagrant
