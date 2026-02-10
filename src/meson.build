@@ -22,6 +22,7 @@ install_data(
     'core/dbus_service.py',
     'core/config_watcher.py',
     'core/migration.py',
+    'core/app_catalog.py',
     'core/py.typed',
   ],
   install_dir: join_paths(python_module_dir, 'core')
@@ -30,12 +31,15 @@ install_data(
 install_data(
   [
     'dashboard/__init__.py',
+    'dashboard/__main__.py',
     'dashboard/main.py',
     'dashboard/window.py',
     'dashboard/event_bridge.py',
     'dashboard/sidebar.py',
     'dashboard/scene_detail.py',
     'dashboard/scene_config_dialog.py',
+    'dashboard/all_scenes_view.py',
+    'dashboard/app_catalog_dialog.py',
   ],
   install_dir: join_paths(python_module_dir, 'dashboard')
 )
@@ -43,6 +47,7 @@ install_data(
 install_data(
   [
     'cli/__init__.py',
+    'cli/__main__.py',
     'cli/main.py',
   ],
   install_dir: join_paths(python_module_dir, 'cli')
