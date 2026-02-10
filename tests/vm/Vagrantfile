@@ -1,0 +1,23 @@
+# -*- mode: ruby -*-
+# Fedora GNOME VM for Podium integration testing.
+# Requires: vagrant + libvirt provider (vagrant-libvirt plugin).
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "fedora/41-cloud-base"
+  config.vm.hostname = "podium-test"
+
+  config.vm.provider :libvirt do |lv|
+    lv.memory = 4096
+    lv.cpus = 2
+    lv.graphics_type = "spice"
+    lv.video_type = "virtio"
+    lv.channel :type => "unix", :target_name => "org.qemu.guest_agent.0", :target_type => "virtio"
+  end
+
+  # Sync the project into the VM
+  config.vm.synced_folder "../..", "/home/vagrant/podium", type: "rsync",
+    rsync__exclude: [".git/", "__pycache__/", ".venv/", "node_modules/", ".mypy_cache/"]
+
+  # Provision: install GNOME desktop + deps, then Podium
+  config.vm.provision "shell", path: "vm_setup.sh"
+end

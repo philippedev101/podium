@@ -24,3 +24,8 @@ builddir/
 
 # GTK resources (generated)
 src/dashboard/podium.gresource
+
+# VM test artifacts
+tests/vm/screenshots/
+tests/vm/test-report.json
+tests/vm/.vagrant/
