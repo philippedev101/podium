@@ -1,8 +1,27 @@
 # Podium
 
-![Hero Image: A screenshot showing the Podium dashboard on the left with several Scenes, and the GNOME top bar on the right with the active Scene "Web Dev" displayed.](placeholder_hero_image.png)
+![Podium Dashboard](screenshots/dashboard.png)
 
 Podium is a desktop application for GNOME that allows you to save and launch entire desktop configurations as isolated environments. It addresses the challenge of mixing different work contexts—like professional projects, personal hobbies, and leisure—by using the power of Distrobox and Podman to create completely separate "Scenes." Instead of just organizing windows across virtual desktops, Podium launches a dedicated, containerized set of applications for each context, ensuring your tools, settings, and logins for one Scene never interfere with another.
+
+## The Problem Podium Solves
+
+Theo from t3.gg recently published a video describing the UX nightmare of working on multiple projects in parallel — especially with agentic AI coding tools that encourage you to run several long-running tasks at once:
+
+[![Agentic Coding Has A HUGE Problem](https://img.youtube.com/vi/YVq28OTPCKw/maxresdefault.jpg)](https://www.youtube.com/watch?v=YVq28OTPCKw)
+
+His pain points hit close to home:
+
+- **Which terminal am I in?** When you have multiple projects running, there's no clear way to know which terminal belongs to which project.
+- **Port and cookie collisions:** Multiple `localhost` dev servers share cookies and storage, breaking Auth and sessions across projects.
+- **Context switching across apps:** Your terminal, editor, and browser are separate apps with no concept of "this group belongs to Project A." Switching between projects means hunting through tabs and windows.
+- **Notification noise:** A *ding* from Project B pulls you out of Project A, and now you've lost your place in both.
+
+His dream: *"A very simple set of desktops that have their own logical, consistent behaviors such that I could easily go between them."* — ideally, each one feeling like a separate computer.
+
+**That's exactly what Podium does.** Each Scene runs in its own container with its own app profiles, dependencies, cookies, and settings. When you launch a Scene, Podium switches to a dedicated GNOME workspace and opens all your configured applications — fully isolated from everything else. Your work browser doesn't have your personal history. Your hobby project's Node version doesn't conflict with your day job's. And when you're done, you stop the Scene and it all goes away cleanly.
+
+Theo's conclusion pointed toward Niri (a scrolling tiling WM) for better window management. Podium takes a different approach: rather than just rearranging windows, it isolates the actual *environments* underneath them.
 
 ## Features & Concepts
 
@@ -39,7 +58,26 @@ By running each Scene in its own container, Podium provides benefits that are im
 
 Podium uses a two-part architecture for deep and stable integration with the GNOME desktop.
 
-![Architectural Diagram: A flowchart showing User interacts with GNOME Extension -> Extension sends D-Bus message to Podium Main App -> Main App uses Podman/Distrobox to manage containers -> Windows from container appear on desktop.](placeholder_architecture_diagram.png)
+```
+┌─────────────────────┐     D-Bus      ┌──────────────────────┐
+│  GNOME Shell        │◄──────────────►│  Podium App          │
+│  Extension          │                │  (GTK4 Dashboard     │
+│  • Top bar indicator│                │   + Core Library)    │
+│  • Quick switcher   │                │                      │
+│  • Workspace mgmt   │                │  CLI (podium-cli)    │
+└─────────────────────┘                └──────────┬───────────┘
+                                                  │
+                                        Podman REST API
+                                        + Distrobox CLI
+                                                  │
+                                       ┌──────────▼───────────┐
+                                       │  Containers          │
+                                       │  • Scene A (Firefox, │
+                                       │    VS Code, Terminal) │
+                                       │  • Scene B (GIMP,    │
+                                       │    Inkscape)          │
+                                       └──────────────────────┘
+```
 
 ## Installation & Setup
 
