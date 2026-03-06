@@ -181,4 +181,11 @@ Podium runs commands to manage containers via the user's Podman REST API service
 
 ## Project Status
 
-The design for Podium has been drafted through an iterative process, but it has not yet been carefully reviewed, and no implementation has been done yet. This `README` represents the intended final state of the project.
+Podium is a new project — the core library, dashboard, CLI, and GNOME extension are all implemented, but it hasn't seen much real-world usage yet. If you try it out, feedback is very welcome! Feel free to open an issue for:
+
+- General impressions or suggestions
+- Bug reports
+- Feature ideas
+- Questions about the architecture or how things work
+
+This is a solo project and development happens in bursts, so responses may not be instant, but all feedback is appreciated and read.
